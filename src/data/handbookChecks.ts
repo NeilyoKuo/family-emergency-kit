@@ -275,9 +275,10 @@ export const BACKPACK_RECOMMENDATIONS = [
     weightLimit: '負重上限 7–10 kg',
     accentClass: 'border-terra-100 bg-terra-50/40',
     badgeClass: 'bg-terra-100 text-terra-600',
-    topPick: '迪卡儂 QUECHUA MH100 35L（約 $1,299）',
-    budgetPick: '入門款：NH Arpenaz 100 30L（約 $599）',
-    reason: '分攤全家飲水、急救箱、濾水器與工具。MH100 附通風背架與厚襯墊腰帶，背重物省力許多；不建議超過 40L 以免塞過重跑不動。',
+    topPick: '省力背重：MH100 35L（約 $1,299，厚腰帶＋背架）',
+    nhPick: '收納神包：NH Escape 500 32L 拉鍊款（約 $1,749）',
+    budgetPick: '平價入門：NH Arpenaz 100 30L（約 $599）',
+    reason: '分攤全家飲水、急救箱、濾水器與工具。若負重超過 8 kg 優先選 MH100（有厚腰帶）；若重多隔層快取與平時旅遊共用，選 NH Escape 500 32L。',
   },
   {
     role: '媽媽（副主包）',
@@ -285,9 +286,10 @@ export const BACKPACK_RECOMMENDATIONS = [
     weightLimit: '負重上限 5–7 kg',
     accentClass: 'border-sage-100 bg-sage-50/40',
     badgeClass: 'bg-sage-100 text-sage-700',
-    topPick: '迪卡儂 QUECHUA MH100 20L（約 $999）',
-    budgetPick: '入門款：Arpenaz NH100 20L（約 $449）',
-    reason: '裝個人水糧、生理用品、衛生組與部分孩子備品，20L 輕巧不卡大腿，空出雙手方便牽小二女兒撤離。',
+    topPick: '收納首推：NH Escape 500 23L 拉鍊款（約 $1,299）',
+    nhPick: '背負省力：MH100 20L（約 $999，含背板腰帶）',
+    budgetPick: '平價入門：NH Arpenaz 100 20L（約 $449）',
+    reason: '裝個人水糧、生理用品與衛生組，20–23L 輕巧不卡大腿、方便空出雙手牽小二女兒。NH Escape 500 貝殼式大開口找東西最快！',
   },
   {
     role: '小二女童（7–8 歲）',
@@ -295,16 +297,38 @@ export const BACKPACK_RECOMMENDATIONS = [
     weightLimit: '嚴守上限 ≤ 2 kg',
     accentClass: 'border-rose-200 bg-rose-50/40',
     badgeClass: 'bg-rose-100 text-rose-700',
-    topPick: '迪卡儂 QUECHUA MH300 15L 兒童款（約 $349）',
-    budgetPick: '輕巧款：NH120 / NH100 10L（約 $199）',
-    reason: 'MH300 專為兒童肩寬設計、附胸扣跑步不滑肩，可順便放防災頭套並一路背到高年級（裝 6 分滿即可、別超重）。',
+    topPick: '有胸扣首推：MH300 15L 兒童款（約 $349）',
+    nhPick: '超值輕巧：NH100 / NH120 10L（約 $199）',
+    budgetPick: '提醒：10L 款無胸扣，可另加購通用胸扣帶防滑肩',
+    reason: 'MH300 專為兒童肩寬設計、附胸扣跑步不滑肩，可順便放防災頭套並用到高年級（裝 6 分滿、嚴守 ≤ 2 kg）。',
+  },
+];
+
+export const NH_VS_MH_COMPARISON = [
+  {
+    series: 'NH Escape 500（拉鍊全開款）',
+    tag: '都市避難最推',
+    tagClass: 'bg-terra-100 text-terra-600',
+    summary: '貝殼式大開口＋十多個隔層，黑暗中 3 秒取物、平時出遊也能背；無厚腰帶與防雨套（建議另配亮色防水套，負重控在 8 kg 內，優先選拉鍊款勝過卷蓋款）。',
+  },
+  {
+    series: 'NH Arpenaz 100 / NH120',
+    tag: '全家最高 CP 值',
+    tagClass: 'bg-sage-100 text-sage-700',
+    summary: '30L＋20L＋10L 三咖合計 $1,250 有找、極輕量且 10 年保固，放玄關純備災最無痛；隔層單純，務必搭配透明夾鏈袋分裝（另注意：保冷款 NH Arpenaz 500 較佔空間，無保冷藥品需求不建議）。',
+  },
+  {
+    series: 'MH100 / MH300（山地健行）',
+    tag: '重裝省力＆兒童胸扣',
+    tagClass: 'bg-sky-100 text-sky-800',
+    summary: '大人 MH100 具通風背架與厚襯墊腰帶，背 8–10 kg 長途撤離最不傷肩；兒童 MH300 15L 自帶胸扣與兒童版型，與爸媽的 NH 包混搭也很合適。',
   },
 ];
 
 export const BACKPACK_BUYING_TIPS = [
-  '胸扣與腰帶不可少：女童包必備胸扣防滑肩；大人包有襯墊腰帶可將 60% 以上重量轉移到骨盆。',
-  '現場試背不撞腿：寬度約與肩同寬、調緊背帶後底部不撞大腿後側，才不影響上下樓梯與快走。',
-  '亮色辨識策略：女童挑亮色系（黃／淺藍／粉）方便人群中一眼認出；大人深色包搭配亮色反光防水背包套。',
+  '胸扣與腰帶不可少：女童包必備胸扣防滑肩；大人背重物（>8 kg）選有襯墊腰帶的 MH 系列，中輕量快取選 NH Escape 500。',
+  '現場試背不撞腿：寬度約與肩同寬、調緊背帶後底部不撞大腿後側；逃生包不建議超過 40L 以免塞過重。',
+  '亮色辨識與防水套：女童挑亮色系方便人群中辨識；NH 系列多無內建防雨套，大人深色包記得加購 20–40L 亮色防水套。',
   '迪卡儂順手補齊：LED 頭燈（FORCLAZ）、太空保暖毯、兩截式雨衣、高音求救哨、速乾毛巾與軟水袋。',
 ];
 

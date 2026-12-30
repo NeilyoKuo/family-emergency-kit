@@ -28,6 +28,7 @@ import {
   BACKPACK_BUYING_TIPS,
   BACKPACK_RECOMMENDATIONS,
   HOME_SAFETY_CHECKLIST,
+  NH_VS_MH_COMPARISON,
   PACKING_ZONES,
   STORAGE_FIVE_TIPS,
   TW_STORAGE_PITFALLS,
@@ -739,13 +740,30 @@ export default function App() {
                         </div>
                         <p className="mt-1 text-[11px] font-semibold text-muted">{bag.weightLimit}</p>
                         <div className="mt-2.5 space-y-1 rounded-lg bg-white/85 p-2.5 text-xs">
-                          <p className="font-bold text-ink">★ 首推：{bag.topPick}</p>
-                          <p className="text-muted">{bag.budgetPick}</p>
+                          <p className="font-bold text-ink">★ {bag.topPick}</p>
+                          <p className="font-medium text-ink/90">• {bag.nhPick}</p>
+                          <p className="text-muted">• {bag.budgetPick}</p>
                         </div>
                         <p className="mt-2 text-[11px] leading-relaxed text-muted">{bag.reason}</p>
                       </div>
                     ))}
                   </div>
+
+                  {/* NH vs MH Series Quick Comparison */}
+                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                    {NH_VS_MH_COMPARISON.map((item) => (
+                      <div key={item.series} className="rounded-xl border border-stone-200 bg-white p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-ink">{item.series}</span>
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${item.tagClass}`}>
+                            {item.tag}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-muted">{item.summary}</p>
+                      </div>
+                    ))}
+                  </div>
+
                   <div className="grid grid-cols-1 gap-2 rounded-xl border border-stone-200 bg-canvas p-3.5 text-xs sm:grid-cols-2">
                     {BACKPACK_BUYING_TIPS.map((tip) => (
                       <p key={tip} className="leading-relaxed text-muted">
@@ -1376,7 +1394,7 @@ export default function App() {
               <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
                 <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
                   <Backpack className="h-4 w-4 text-sage-600" />
-                  家庭避難背包容量建議（迪卡儂參考）
+                  家庭避難背包容量建議（迪卡儂 NH / MH 系列）
                 </h3>
                 <div className="mt-3 space-y-2.5">
                   {BACKPACK_RECOMMENDATIONS.map((bag) => (
@@ -1388,6 +1406,7 @@ export default function App() {
                         </span>
                       </div>
                       <p className="mt-1 text-xs font-semibold text-ink">{bag.topPick}</p>
+                      <p className="text-xs text-ink/85">{bag.nhPick}</p>
                       <p className="text-[11px] text-muted">
                         {bag.budgetPick}・{bag.weightLimit}
                       </p>
