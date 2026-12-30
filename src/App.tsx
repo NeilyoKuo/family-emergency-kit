@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import { createDefaultTaiwanCatalog, DEFAULT_HOUSEHOLD } from './data/taiwanCatalog';
 import {
+  BACKPACK_BUYING_TIPS,
+  BACKPACK_RECOMMENDATIONS,
   HOME_SAFETY_CHECKLIST,
   PACKING_ZONES,
   STORAGE_FIVE_TIPS,
@@ -683,7 +685,7 @@ export default function App() {
                 }`}
               >
                 <Layers className="h-4 w-4" />
-                打包分層與防潮避坑
+                背包選購與打包指南
               </button>
               <button
                 type="button"
@@ -703,16 +705,16 @@ export default function App() {
         {/* ==================== TAB 1: CHECKLIST ==================== */}
         {activeTab === 'checklist' && (
           <section className="space-y-4">
-            {/* Collapsible Modular Packing & Taiwan Climate Pitfalls Guide */}
+            {/* Collapsible Backpack Sizing, Modular Packing & Taiwan Climate Pitfalls Guide */}
             {showPackingGuide && (
-              <div className="space-y-4 rounded-2xl border border-terra-100 bg-white p-5 shadow-sm">
+              <div className="space-y-5 rounded-2xl border border-terra-100 bg-white p-5 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-bold text-ink">
-                      「3 秒拿得到」背包四層模組化打包原則＆台灣實戰避坑
+                      迪卡儂避難背包容量建議・四層模組化打包＆台灣防潮避坑
                     </h2>
                     <p className="mt-0.5 text-xs text-muted">
-                      所有零散小物皆以透明防水夾鏈袋分裝；成人負重控制在體重 10%–15%（5–8 kg），小二女童 ≤ 10%（2 kg 內）。
+                      2 大 1 小二女童黃金分袋：爸爸 30–35L、媽媽 20–25L、小二女童 10–15L（嚴守 ≤ 2 kg），所有小物以透明夾鏈袋防水分裝。
                     </p>
                   </div>
                   <button
@@ -724,21 +726,56 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {PACKING_ZONES.map((z) => (
-                    <div key={z.zone} className="rounded-xl border border-stone-200 bg-canvas p-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-ink">{z.zone}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${z.badgeClass}`}>
-                          {z.badge}
-                        </span>
+                {/* Section A: Decathlon Backpack Sizing Recommendations */}
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                    {BACKPACK_RECOMMENDATIONS.map((bag) => (
+                      <div key={bag.role} className={`rounded-xl border p-4 ${bag.accentClass}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-ink">{bag.role}</span>
+                          <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${bag.badgeClass}`}>
+                            {bag.liters}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] font-semibold text-muted">{bag.weightLimit}</p>
+                        <div className="mt-2.5 space-y-1 rounded-lg bg-white/85 p-2.5 text-xs">
+                          <p className="font-bold text-ink">★ 首推：{bag.topPick}</p>
+                          <p className="text-muted">{bag.budgetPick}</p>
+                        </div>
+                        <p className="mt-2 text-[11px] leading-relaxed text-muted">{bag.reason}</p>
                       </div>
-                      <p className="mt-2 text-xs font-medium leading-relaxed text-ink">{z.items}</p>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-muted">{z.tip}</p>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 rounded-xl border border-stone-200 bg-canvas p-3.5 text-xs sm:grid-cols-2">
+                    {BACKPACK_BUYING_TIPS.map((tip) => (
+                      <p key={tip} className="leading-relaxed text-muted">
+                        <span className="mr-1 font-bold text-sage-700">✓</span>
+                        {tip}
+                      </p>
+                    ))}
+                  </div>
                 </div>
 
+                {/* Section B: 4-Zone Modular Packing */}
+                <div className="space-y-2 border-t border-stone-100 pt-4">
+                  <p className="text-xs font-bold text-ink">「3 秒拿得到」背包四層模組化打包位置</p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {PACKING_ZONES.map((z) => (
+                      <div key={z.zone} className="rounded-xl border border-stone-200 bg-canvas p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-ink">{z.zone}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${z.badgeClass}`}>
+                            {z.badge}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-xs font-medium leading-relaxed text-ink">{z.items}</p>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-muted">{z.tip}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Section C: Taiwan Climate Pitfalls */}
                 <div className="grid grid-cols-1 gap-2.5 border-t border-stone-100 pt-3.5 sm:grid-cols-2 lg:grid-cols-4">
                   {TW_STORAGE_PITFALLS.map((p) => (
                     <div key={p.title} className="rounded-xl bg-amber-50/70 p-3 text-xs">
@@ -1333,6 +1370,30 @@ export default function App() {
                     </dd>
                   </div>
                 </dl>
+              </div>
+
+              {/* Backpack Sizing Reference Card */}
+              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
+                  <Backpack className="h-4 w-4 text-sage-600" />
+                  家庭避難背包容量建議（迪卡儂參考）
+                </h3>
+                <div className="mt-3 space-y-2.5">
+                  {BACKPACK_RECOMMENDATIONS.map((bag) => (
+                    <div key={bag.role} className={`rounded-xl border p-3 ${bag.accentClass}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-ink">{bag.role}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${bag.badgeClass}`}>
+                          {bag.liters}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs font-semibold text-ink">{bag.topPick}</p>
+                      <p className="text-[11px] text-muted">
+                        {bag.budgetPick}・{bag.weightLimit}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 text-xs leading-relaxed text-amber-950">

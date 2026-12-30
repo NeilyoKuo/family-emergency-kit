@@ -268,6 +268,46 @@ export const TW_STORAGE_PITFALLS = [
   },
 ];
 
+export const BACKPACK_RECOMMENDATIONS = [
+  {
+    role: '爸爸（主負重包）',
+    liters: '30L ～ 35L',
+    weightLimit: '負重上限 7–10 kg',
+    accentClass: 'border-terra-100 bg-terra-50/40',
+    badgeClass: 'bg-terra-100 text-terra-600',
+    topPick: '迪卡儂 QUECHUA MH100 35L（約 $1,299）',
+    budgetPick: '入門款：NH Arpenaz 100 30L（約 $599）',
+    reason: '分攤全家飲水、急救箱、濾水器與工具。MH100 附通風背架與厚襯墊腰帶，背重物省力許多；不建議超過 40L 以免塞過重跑不動。',
+  },
+  {
+    role: '媽媽（副主包）',
+    liters: '20L ～ 25L',
+    weightLimit: '負重上限 5–7 kg',
+    accentClass: 'border-sage-100 bg-sage-50/40',
+    badgeClass: 'bg-sage-100 text-sage-700',
+    topPick: '迪卡儂 QUECHUA MH100 20L（約 $999）',
+    budgetPick: '入門款：Arpenaz NH100 20L（約 $449）',
+    reason: '裝個人水糧、生理用品、衛生組與部分孩子備品，20L 輕巧不卡大腿，空出雙手方便牽小二女兒撤離。',
+  },
+  {
+    role: '小二女童（7–8 歲）',
+    liters: '10L ～ 15L',
+    weightLimit: '嚴守上限 ≤ 2 kg',
+    accentClass: 'border-rose-200 bg-rose-50/40',
+    badgeClass: 'bg-rose-100 text-rose-700',
+    topPick: '迪卡儂 QUECHUA MH300 15L 兒童款（約 $349）',
+    budgetPick: '輕巧款：NH120 / NH100 10L（約 $199）',
+    reason: 'MH300 專為兒童肩寬設計、附胸扣跑步不滑肩，可順便放防災頭套並一路背到高年級（裝 6 分滿即可、別超重）。',
+  },
+];
+
+export const BACKPACK_BUYING_TIPS = [
+  '胸扣與腰帶不可少：女童包必備胸扣防滑肩；大人包有襯墊腰帶可將 60% 以上重量轉移到骨盆。',
+  '現場試背不撞腿：寬度約與肩同寬、調緊背帶後底部不撞大腿後側，才不影響上下樓梯與快走。',
+  '亮色辨識策略：女童挑亮色系（黃／淺藍／粉）方便人群中一眼認出；大人深色包搭配亮色反光防水背包套。',
+  '迪卡儂順手補齊：LED 頭燈（FORCLAZ）、太空保暖毯、兩截式雨衣、高音求救哨、速乾毛巾與軟水袋。',
+];
+
 export const ANTI_TIP_TOOLS = [
   { name: 'L 型五金件（向下安裝）', desc: '用螺絲將家具固定於牆面，「向下式安裝」強度最高。' },
   { name: '頂天立地支柱＋門吸楔子', desc: '無法鑽牆時，上方撐支柱、前下方塞楔子使櫃體微靠牆，雙重強化。' },
