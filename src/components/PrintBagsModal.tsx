@@ -1,16 +1,26 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
-import { calculateRecommendedQty, formatQty, HouseholdProfile, SupplyItem } from '../types';
+import {
+  calculateRecommendedQty,
+  FIRST_AID_CATEGORY_META,
+  FirstAidCategory,
+  FirstAidItem,
+  formatQty,
+  HouseholdProfile,
+  SupplyItem,
+} from '../types';
+
+export type PrintLayoutMode = 'per_person_a4' | 'summary_a4' | 'first_aid_a4';
 
 interface PrintBagsModalProps {
   isOpen: boolean;
+  initialMode?: PrintLayoutMode;
   household: HouseholdProfile;
   items: SupplyItem[];
+  firstAidItems: FirstAidItem[];
   onClose: () => void;
 }
-
-type PrintLayoutMode = 'per_person_a4' | 'summary_a4';
 
 interface PersonBagItem {
   id: string;
@@ -204,12 +214,20 @@ function buildThreePersonBags(items: SupplyItem[], household: HouseholdProfile):
 
 export const PrintBagsModal: React.FC<PrintBagsModalProps> = ({
   isOpen,
+  initialMode = 'per_person_a4',
   household,
   items,
+  firstAidItems,
   onClose,
 }) => {
-  const [layoutMode, setLayoutMode] = useState<PrintLayoutMode>('per_person_a4');
+  const [layoutMode, setLayoutMode] = useState<PrintLayoutMode>(initialMode);
   const [blankCheckboxes, setBlankCheckboxes] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setLayoutMode(initialMode);
+    }
+  }, [isOpen, initialMode]);
 
   const sheets = useMemo(() => buildThreePersonBags(items, household), [items, household]);
   const printDate = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -231,6 +249,95 @@ export const PrintBagsModal: React.FC<PrintBagsModalProps> = ({
   };
 
   const renderPrintableSheets = (isPreview: boolean) => {
+    if (layoutMode === 'first_aid_a4') {
+      const catOrder: FirstAidCategory[] = ['trauma_ifak', 'wound_care', 'medications'];
+      return (
+        <div
+          className={`a4-sheet bg-white text-ink ${
+            isPreview ? 'mx-auto max-w-[210mm] rounded-xl border border-stone-300 p-6 shadow-md' : ''
+          }`}
+        >
+          <div className="flex items-end justify-between border-b-2 border-ink pb-2">
+            <div>
+              <h2 className="text-base font-bold text-ink">
+                {household.familyName} — 急救包三地配置明細（EDC／居家／車用・A4）
+              </h2>
+              <p className="text-[10px] text-muted">
+                列印日期：{printDate} ｜ 含 IFAK 創傷止血、外傷換藥與分齡常備藥（車用包請放陰涼隔熱處防高溫變質）
+              </p>
+            </div>
+            <span className="text-[10px] font-semibold text-ink">
+              建議每逢 3 月／9 月檢查效期與背膠
+            </span>
+          </div>
+
+          <div className="mt-3 space-y-3">
+            {catOrder.map((cat) => {
+              const list = firstAidItems.filter((i) => i.category === cat);
+              if (list.length === 0) return null;
+              return (
+                <div key={cat}>
+                  <h3 className="mb-1 text-xs font-bold text-ink">
+                    ■ {FIRST_AID_CATEGORY_META[cat].label}
+                    <span className="ml-2 font-normal text-[10px] text-muted">
+                      {FIRST_AID_CATEGORY_META[cat].subtitle}
+                    </span>
+                  </h3>
+                  <table className="w-full border-collapse text-[10px]">
+                    <thead>
+                      <tr className="border-y border-stone-300 bg-stone-100 text-left text-[9.5px] font-bold text-ink">
+                        <th className="py-1 pl-1.5">品項名稱</th>
+                        <th className="w-16 py-1 text-center">EDC 隨身</th>
+                        <th className="w-16 py-1 text-center">Home 居家</th>
+                        <th className="w-16 py-1 text-center">Car 車用</th>
+                        <th className="w-16 py-1 text-center">總計</th>
+                        <th className="w-20 py-1 text-center">有效期限</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-200">
+                      {list.map((item) => {
+                        const totalTarget = item.edcTarget + item.homeTarget + item.carTarget;
+                        const cellText = (target: number, qty: number) => {
+                          if (target === 0 && qty === 0) return '—';
+                          if (blankCheckboxes) return `☐ ${target}`;
+                          return `${qty >= target ? '☑' : '☐'} ${qty}/${target}`;
+                        };
+                        return (
+                          <tr key={item.id} className="a4-row">
+                            <td className="py-1 pl-1.5 pr-2 font-medium text-ink">{item.name}</td>
+                            <td className="py-1 text-center tabular-nums">
+                              {cellText(item.edcTarget, item.edcQty)}
+                            </td>
+                            <td className="py-1 text-center tabular-nums">
+                              {cellText(item.homeTarget, item.homeQty)}
+                            </td>
+                            <td className="py-1 text-center tabular-nums">
+                              {cellText(item.carTarget, item.carQty)}
+                            </td>
+                            <td className="py-1 text-center font-bold tabular-nums">
+                              {totalTarget} {item.unit}
+                            </td>
+                            <td className="py-1 text-center tabular-nums text-[9.5px] text-muted">
+                              {item.hasExpiry ? item.expiryDate || '____/__/__' : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-3 rounded-lg border border-dashed border-stone-400 bg-stone-50/50 px-3 py-2 text-[9.5px] text-muted">
+            <strong className="text-ink">重要提醒：</strong>
+            ① CAT 止血帶請買正品並先練習單手操作；② 小二女童四肢較細優先配 SWAT-T 彈性止血帶；③ 兒童退燒藥標明體重劑量，藥品勿長期悶放高溫車內。
+          </div>
+        </div>
+      );
+    }
+
     if (layoutMode === 'summary_a4') {
       return (
         <div
@@ -490,6 +597,17 @@ export const PrintBagsModal: React.FC<PrintBagsModalProps> = ({
                 }`}
               >
                 三人總覽（濃縮 A4）
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayoutMode('first_aid_a4')}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  layoutMode === 'first_aid_a4'
+                    ? 'bg-ink text-white shadow-sm'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                急救包三地配置（A4）
               </button>
             </div>
 

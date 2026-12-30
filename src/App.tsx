@@ -2,6 +2,7 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Backpack,
+  BriefcaseMedical,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
@@ -25,6 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import { createDefaultTaiwanCatalog, DEFAULT_HOUSEHOLD } from './data/taiwanCatalog';
+import { createDefaultFirstAidCatalog } from './data/firstAidCatalog';
 import {
   BACKPACK_BUYING_TIPS,
   BACKPACK_RECOMMENDATIONS,
@@ -40,6 +42,7 @@ import {
   CATEGORY_META,
   EmergencyCard,
   ExpiryStatus,
+  FirstAidItem,
   formatQty,
   getExpiryInfo,
   HouseholdProfile,
@@ -51,12 +54,13 @@ import {
 import { ItemModal } from './components/ItemModal';
 import { EmergencyCardTab } from './components/EmergencyCardTab';
 import { HomeSafetyTab } from './components/HomeSafetyTab';
-import { PrintBagsModal } from './components/PrintBagsModal';
+import { FirstAidTab } from './components/FirstAidTab';
+import { PrintBagsModal, PrintLayoutMode } from './components/PrintBagsModal';
 
-type ActiveTab = 'checklist' | 'expiry' | 'safety' | 'calculator' | 'card';
+type ActiveTab = 'checklist' | 'first_aid' | 'expiry' | 'safety' | 'calculator' | 'card';
 
 const STORAGE_KEY = 'family_emergency_kit_v1';
-const CURRENT_DATA_VERSION = 3;
+const CURRENT_DATA_VERSION = 4;
 
 interface StoredState {
   version: number;
@@ -64,6 +68,7 @@ interface StoredState {
   household: HouseholdProfile;
   items: SupplyItem[];
   safetyChecks?: Record<string, boolean>;
+  firstAidItems?: FirstAidItem[];
 }
 
 function mergeCatalogWithDefaults(savedItems: SupplyItem[], savedVersion: number): SupplyItem[] {
@@ -89,6 +94,7 @@ function loadInitialState(): {
   household: HouseholdProfile;
   items: SupplyItem[];
   safetyChecks: Record<string, boolean>;
+  firstAidItems: FirstAidItem[];
   lastSaved: string | null;
 } {
   try {
@@ -98,6 +104,7 @@ function loadInitialState(): {
         household: DEFAULT_HOUSEHOLD,
         items: createDefaultTaiwanCatalog(),
         safetyChecks: {},
+        firstAidItems: createDefaultFirstAidCatalog(),
         lastSaved: null,
       };
     }
@@ -117,10 +124,15 @@ function loadInitialState(): {
         : createDefaultTaiwanCatalog();
     const safetyChecks =
       parsed.safetyChecks && typeof parsed.safetyChecks === 'object' ? parsed.safetyChecks : {};
+    const firstAidItems =
+      Array.isArray(parsed.firstAidItems) && parsed.firstAidItems.length > 0
+        ? parsed.firstAidItems
+        : createDefaultFirstAidCatalog();
     return {
       household,
       items,
       safetyChecks,
+      firstAidItems,
       lastSaved: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
@@ -128,6 +140,7 @@ function loadInitialState(): {
       household: DEFAULT_HOUSEHOLD,
       items: createDefaultTaiwanCatalog(),
       safetyChecks: {},
+      firstAidItems: createDefaultFirstAidCatalog(),
       lastSaved: null,
     };
   }
@@ -140,6 +153,7 @@ export default function App() {
   const [calcDraft, setCalcDraft] = useState<HouseholdProfile>(initial.household);
   const [items, setItems] = useState<SupplyItem[]>(initial.items);
   const [safetyChecks, setSafetyChecks] = useState<Record<string, boolean>>(initial.safetyChecks);
+  const [firstAidItems, setFirstAidItems] = useState<FirstAidItem[]>(initial.firstAidItems);
   const [lastSaved, setLastSaved] = useState<string | null>(initial.lastSaved);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('checklist');
@@ -152,6 +166,7 @@ export default function App() {
   const [editingItem, setEditingItem] = useState<SupplyItem | null>(null);
   const [showPackingGuide, setShowPackingGuide] = useState(false);
   const [printBagsOpen, setPrintBagsOpen] = useState(false);
+  const [printInitialMode, setPrintInitialMode] = useState<PrintLayoutMode>('per_person_a4');
   const [toast, setToast] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -178,13 +193,14 @@ export default function App() {
         household,
         items,
         safetyChecks,
+        firstAidItems,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       setLastSaved(nowIso);
     } catch {
       // Ignore storage quota errors gracefully
     }
-  }, [household, items, safetyChecks]);
+  }, [household, items, safetyChecks, firstAidItems]);
 
   // Actions
   const handleToggleChecked = (item: SupplyItem) => {
@@ -235,6 +251,32 @@ export default function App() {
     setSafetyChecks((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const handleUpdateFirstAidQty = (id: string, loc: 'edc' | 'home' | 'car', nextQty: number) => {
+    const qtyKey = `${loc}Qty` as const;
+    setFirstAidItems((prev) => prev.map((i) => (i.id === id ? { ...i, [qtyKey]: nextQty } : i)));
+  };
+
+  const handleUpdateFirstAidExpiry = (id: string, expiryDate: string) => {
+    setFirstAidItems((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, hasExpiry: true, expiryDate } : i))
+    );
+  };
+
+  const handleAddFirstAidItem = (item: FirstAidItem) => {
+    setFirstAidItems((prev) => [item, ...prev]);
+    showToast(`已新增急救包品項「${item.name}」`);
+  };
+
+  const handleDeleteFirstAidItem = (id: string) => {
+    setFirstAidItems((prev) => prev.filter((i) => i.id !== id));
+    showToast('已刪除該自訂急救品項');
+  };
+
+  const openPrintModal = (mode: PrintLayoutMode) => {
+    setPrintInitialMode(mode);
+    setPrintBagsOpen(true);
+  };
+
   const handleSaveHousehold = (nextProfile: HouseholdProfile) => {
     setHousehold(nextProfile);
     setCalcDraft(nextProfile);
@@ -256,6 +298,7 @@ export default function App() {
       household,
       items,
       safetyChecks,
+      firstAidItems,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -298,7 +341,12 @@ export default function App() {
         setSafetyChecks(
           parsed.safetyChecks && typeof parsed.safetyChecks === 'object' ? parsed.safetyChecks : {}
         );
-        showToast(`已成功匯入備份（共 ${mergedItems.length} 項物資）`);
+        setFirstAidItems(
+          Array.isArray(parsed.firstAidItems) && parsed.firstAidItems.length > 0
+            ? parsed.firstAidItems
+            : createDefaultFirstAidCatalog()
+        );
+        showToast(`已成功匯入備份（共 ${mergedItems.length} 項物資與急救包紀錄）`);
       } catch {
         showToast('無法解析 JSON 檔案，請確認檔案未損毀');
       }
@@ -310,7 +358,7 @@ export default function App() {
   const handleResetDefault = () => {
     if (
       !window.confirm(
-        '確定要重設為預設的「2 大 1 小二女童」防災清單與室內安全檢核嗎？您目前的勾選與自訂項目將被清除。'
+        '確定要重設為預設的「2 大 1 小二女童」防災清單、急救包明細與室內安全檢核嗎？您目前的勾選與自訂項目將被清除。'
       )
     ) {
       return;
@@ -320,6 +368,7 @@ export default function App() {
     setCalcDraft(DEFAULT_HOUSEHOLD);
     setItems(freshCatalog);
     setSafetyChecks({});
+    setFirstAidItems(createDefaultFirstAidCatalog());
     showToast('已重設為預設清單');
   };
 
@@ -492,7 +541,7 @@ export default function App() {
             />
             <button
               type="button"
-              onClick={() => setPrintBagsOpen(true)}
+              onClick={() => openPrintModal('per_person_a4')}
               className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-ink/90"
               title="預覽並列印爸媽與小二女童三人 A4 背包清單"
             >
@@ -646,6 +695,7 @@ export default function App() {
             {(
               [
                 { id: 'checklist', label: '物資盤點清單', icon: Backpack },
+                { id: 'first_aid', label: '急救包明細', icon: BriefcaseMedical },
                 { id: 'expiry', label: '效期與滾動替換', icon: CalendarClock },
                 { id: 'safety', label: '室內防倒與防火', icon: Home },
                 { id: 'calculator', label: '成員配置與試算', icon: Users },
@@ -690,7 +740,7 @@ export default function App() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setPrintBagsOpen(true)}
+                onClick={() => openPrintModal('per_person_a4')}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-ink transition hover:bg-stone-50"
               >
                 <Printer className="h-4 w-4 text-sage-600" />
@@ -1456,6 +1506,18 @@ export default function App() {
           </section>
         )}
 
+        {/* ==================== TAB: FIRST AID / IFAK ==================== */}
+        {activeTab === 'first_aid' && (
+          <FirstAidTab
+            items={firstAidItems}
+            onUpdateQty={handleUpdateFirstAidQty}
+            onUpdateExpiry={handleUpdateFirstAidExpiry}
+            onAddItem={handleAddFirstAidItem}
+            onDeleteItem={handleDeleteFirstAidItem}
+            onOpenPrintFirstAid={() => openPrintModal('first_aid_a4')}
+          />
+        )}
+
         {/* ==================== TAB 5: EMERGENCY CONTACT CARD & FAMILY QUIZ ==================== */}
         {activeTab === 'card' && (
           <EmergencyCardTab
@@ -1480,11 +1542,13 @@ export default function App() {
         onDelete={handleDeleteItem}
       />
 
-      {/* A4 3-Person Backpack Print Modal */}
+      {/* A4 3-Person Backpack & First Aid Print Modal */}
       <PrintBagsModal
         isOpen={printBagsOpen}
+        initialMode={printInitialMode}
         household={household}
         items={items}
+        firstAidItems={firstAidItems}
         onClose={() => setPrintBagsOpen(false)}
       />
 

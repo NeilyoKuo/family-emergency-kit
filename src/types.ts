@@ -72,6 +72,46 @@ export interface SafetyCheckItem {
   handbookRef: string;
 }
 
+export type FirstAidCategory = 'trauma_ifak' | 'wound_care' | 'medications';
+
+export interface FirstAidItem {
+  id: string;
+  name: string;
+  category: FirstAidCategory;
+  unit: string;
+  edcTarget: number;
+  homeTarget: number;
+  carTarget: number;
+  edcQty: number;
+  homeQty: number;
+  carQty: number;
+  hasExpiry: boolean;
+  expiryDate: string; // "" or YYYY-MM-DD
+  notes: string;
+  isCustom?: boolean;
+}
+
+export const FIRST_AID_CATEGORY_META: Record<
+  FirstAidCategory,
+  { label: string; subtitle: string; badgeClass: string }
+> = {
+  trauma_ifak: {
+    label: '創傷止血（IFAK 級）',
+    subtitle: '大出血控制、氣胸處置、剪衣開路與防失溫',
+    badgeClass: 'bg-red-50 text-red-700 border-red-200',
+  },
+  wound_care: {
+    label: '外傷換藥與敷料',
+    subtitle: '傷口沖洗消毒、多尺寸滅菌紗布與防水透氣繃',
+    badgeClass: 'bg-sage-50 text-sage-700 border-sage-100',
+  },
+  medications: {
+    label: '常備藥品與量測',
+    subtitle: '成人／小二女童分齡劑量、過敏脫水處置與體溫量測',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+};
+
 export type ExpiryStatus = 'none' | 'unset' | 'expired' | 'soon' | 'upcoming' | 'safe';
 
 export interface ExpiryInfo {
