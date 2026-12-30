@@ -1,4 +1,4 @@
-export type KitType = 'adult_gobag' | 'child_gobag' | 'home_stock' | 'bedside';
+export type KitType = 'adult_gobag' | 'child_gobag' | 'bedside' | 'home_stock' | 'work_edc';
 
 export type SupplyCategory =
   | 'water_food'
@@ -10,6 +10,8 @@ export type SupplyCategory =
   | 'child_comfort'
   | 'tools_safety';
 
+export type StockMode = 'rolling' | 'emergency';
+
 export interface EmergencyCard {
   parent1Name: string;
   parent1Phone: string;
@@ -19,11 +21,11 @@ export interface EmergencyCard {
   meetingPoint1: string;
   meetingPoint2: string;
   outOfCountyContact: string;
+  utilityShutoffNotes: string;
   medicalNotes: string;
 }
 
 export interface HouseholdProfile {
-  ownerId?: string;
   familyName: string;
   adults: number;
   elementaryKids: number;
@@ -37,10 +39,10 @@ export interface HouseholdProfile {
 
 export interface SupplyItem {
   id: string;
-  ownerId?: string;
   name: string;
   category: SupplyCategory;
   kitType: KitType;
+  stockMode?: StockMode; // 'rolling' 日常滾動儲備 | 'emergency' 災害專用儲備
   unit: string;
   currentQty: number;
   baseQty: number;
@@ -59,6 +61,17 @@ export interface SupplyItem {
   isCustom: boolean;
 }
 
+export type SafetyCheckGroup = 'living_kitchen' | 'bedroom_child' | 'fire_utilities' | 'outdoor_plan';
+
+export interface SafetyCheckItem {
+  id: string;
+  group: SafetyCheckGroup;
+  title: string;
+  detail: string;
+  toolHint?: string;
+  handbookRef: string;
+}
+
 export type ExpiryStatus = 'none' | 'unset' | 'expired' | 'soon' | 'upcoming' | 'safe';
 
 export interface ExpiryInfo {
@@ -74,14 +87,14 @@ export const KIT_META: Record<
   adult_gobag: {
     label: '大人緊急避難包',
     shortLabel: '大人避難包',
-    subtitle: '72 小時隨手撤離・雙人分擔背負',
+    subtitle: '家庭外避難・步行至避難所最低限度保命組',
     badgeClass: 'bg-terra-50 text-terra-600 border-terra-100',
     dotClass: 'bg-terra-500',
   },
   child_gobag: {
     label: '小二女童專屬包',
     shortLabel: '小二女童包',
-    subtitle: '輕量 ≤ 2kg・安定情緒與基本防護',
+    subtitle: '輕量 ≤ 2kg・基本防護與情緒安撫',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
     dotClass: 'bg-rose-500',
   },
@@ -95,9 +108,16 @@ export const KIT_META: Record<
   home_stock: {
     label: '居家儲備物資',
     shortLabel: '居家儲備',
-    subtitle: '停水停電 3–7 日滾動式備災',
+    subtitle: '家庭內避難・停水停電 3–7 日日常滾動儲備',
     badgeClass: 'bg-sage-50 text-sage-700 border-sage-100',
     dotClass: 'bg-sage-600',
+  },
+  work_edc: {
+    label: '職場與外出隨身包',
+    shortLabel: '職場／外出',
+    subtitle: '上班難以返家（72h 留宿）與日常通勤應急',
+    badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
+    dotClass: 'bg-sky-600',
   },
 };
 
@@ -109,7 +129,33 @@ export const CATEGORY_META: Record<SupplyCategory, { label: string }> = {
   clothing_warmth: { label: '保暖與衣物' },
   documents_cash: { label: '證件與現金' },
   child_comfort: { label: '兒童守護與安撫' },
-  tools_safety: { label: '防護與工具' },
+  tools_safety: { label: '防火防倒與工具' },
+};
+
+export const SAFETY_GROUP_META: Record<
+  SafetyCheckGroup,
+  { title: string; subtitle: string; badgeClass: string }
+> = {
+  living_kitchen: {
+    title: '客廳與廚房｜家具防倒防滑',
+    subtitle: '地震傷者約 30%–50% 來自家具翻倒、掉落與移動（手冊 P.094–101）',
+    badgeClass: 'bg-terra-50 text-terra-600 border-terra-100',
+  },
+  bedroom_child: {
+    title: '臥室與小二女童房｜睡眠空間守護',
+    subtitle: '確保夜間強震時不被掉落物砸傷、衣櫃倒下不堵住逃生門（手冊 P.102–103）',
+    badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+  },
+  fire_utilities: {
+    title: '地震防火與電・氣・水總開關',
+    subtitle: '預防漏電、復電「通電火災」與瓦斯洩漏二次災害（手冊 P.109–112）',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  outdoor_plan: {
+    title: '室外避難路線與家庭會議演練',
+    subtitle: '區分臨時集合場所與避難收容所、實際步行確認危險路段（手冊 P.114–124）',
+    badgeClass: 'bg-sage-50 text-sage-700 border-sage-100',
+  },
 };
 
 export function calculateRecommendedQty(

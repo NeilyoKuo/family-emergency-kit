@@ -9,6 +9,8 @@ import {
   Droplets,
   Edit3,
   HardDrive,
+  Home,
+  Lightbulb,
   Minus,
   Plus,
   RefreshCw,
@@ -21,6 +23,7 @@ import {
   Users,
 } from 'lucide-react';
 import { createDefaultTaiwanCatalog, DEFAULT_HOUSEHOLD } from './data/taiwanCatalog';
+import { HOME_SAFETY_CHECKLIST, STORAGE_FIVE_TIPS } from './data/handbookChecks';
 import {
   addMonthsFromToday,
   calculateRecommendedQty,
@@ -37,25 +40,53 @@ import {
 } from './types';
 import { ItemModal } from './components/ItemModal';
 import { EmergencyCardTab } from './components/EmergencyCardTab';
+import { HomeSafetyTab } from './components/HomeSafetyTab';
 
-type ActiveTab = 'checklist' | 'expiry' | 'calculator' | 'card';
+type ActiveTab = 'checklist' | 'expiry' | 'safety' | 'calculator' | 'card';
 
 const STORAGE_KEY = 'family_emergency_kit_v1';
+const CURRENT_DATA_VERSION = 2;
 
 interface StoredState {
   version: number;
   updatedAt: string;
   household: HouseholdProfile;
   items: SupplyItem[];
+  safetyChecks?: Record<string, boolean>;
 }
 
-function loadInitialState(): { household: HouseholdProfile; items: SupplyItem[]; lastSaved: string | null } {
+function mergeCatalogWithDefaults(savedItems: SupplyItem[], savedVersion: number): SupplyItem[] {
+  const defaults = createDefaultTaiwanCatalog();
+  if (savedVersion >= CURRENT_DATA_VERSION) {
+    return savedItems;
+  }
+  // Preserve every user-edited/checked item, and append newly introduced handbook items (v2)
+  const existingIds = new Set(savedItems.map((i) => i.id));
+  const defaultMap = new Map(defaults.map((i) => [i.id, i]));
+  const enrichedExisting = savedItems.map((item) => {
+    const def = defaultMap.get(item.id);
+    return {
+      ...item,
+      stockMode: item.stockMode || def?.stockMode || 'emergency',
+    };
+  });
+  const newHandbookItems = defaults.filter((d) => !existingIds.has(d.id));
+  return [...enrichedExisting, ...newHandbookItems];
+}
+
+function loadInitialState(): {
+  household: HouseholdProfile;
+  items: SupplyItem[];
+  safetyChecks: Record<string, boolean>;
+  lastSaved: string | null;
+} {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       return {
         household: DEFAULT_HOUSEHOLD,
         items: createDefaultTaiwanCatalog(),
+        safetyChecks: {},
         lastSaved: null,
       };
     }
@@ -68,19 +99,24 @@ function loadInitialState(): { household: HouseholdProfile; items: SupplyItem[];
         ...(parsed.household?.emergencyCard || {}),
       },
     };
+    const savedVer = typeof parsed.version === 'number' ? parsed.version : 1;
     const items =
       Array.isArray(parsed.items) && parsed.items.length > 0
-        ? parsed.items
+        ? mergeCatalogWithDefaults(parsed.items, savedVer)
         : createDefaultTaiwanCatalog();
+    const safetyChecks =
+      parsed.safetyChecks && typeof parsed.safetyChecks === 'object' ? parsed.safetyChecks : {};
     return {
       household,
       items,
+      safetyChecks,
       lastSaved: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
     return {
       household: DEFAULT_HOUSEHOLD,
       items: createDefaultTaiwanCatalog(),
+      safetyChecks: {},
       lastSaved: null,
     };
   }
@@ -92,6 +128,7 @@ export default function App() {
   const [household, setHousehold] = useState<HouseholdProfile>(initial.household);
   const [calcDraft, setCalcDraft] = useState<HouseholdProfile>(initial.household);
   const [items, setItems] = useState<SupplyItem[]>(initial.items);
+  const [safetyChecks, setSafetyChecks] = useState<Record<string, boolean>>(initial.safetyChecks);
   const [lastSaved, setLastSaved] = useState<string | null>(initial.lastSaved);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('checklist');
@@ -123,17 +160,18 @@ export default function App() {
     try {
       const nowIso = new Date().toISOString();
       const payload: StoredState = {
-        version: 1,
+        version: CURRENT_DATA_VERSION,
         updatedAt: nowIso,
         household,
         items,
+        safetyChecks,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       setLastSaved(nowIso);
     } catch {
       // Ignore storage quota errors gracefully
     }
-  }, [household, items]);
+  }, [household, items, safetyChecks]);
 
   // Actions
   const handleToggleChecked = (item: SupplyItem) => {
@@ -180,6 +218,10 @@ export default function App() {
     showToast('已刪除該物資項目');
   };
 
+  const handleToggleSafetyCheck = (id: string) => {
+    setSafetyChecks((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   const handleSaveHousehold = (nextProfile: HouseholdProfile) => {
     setHousehold(nextProfile);
     setCalcDraft(nextProfile);
@@ -196,10 +238,11 @@ export default function App() {
   // Export JSON backup
   const handleExportJson = () => {
     const payload: StoredState = {
-      version: 1,
+      version: CURRENT_DATA_VERSION,
       updatedAt: new Date().toISOString(),
       household,
       items,
+      safetyChecks,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -234,10 +277,15 @@ export default function App() {
             ...(parsed.household.emergencyCard || {}),
           },
         };
+        const ver = typeof parsed.version === 'number' ? parsed.version : 1;
+        const mergedItems = mergeCatalogWithDefaults(parsed.items, ver);
         setHousehold(mergedHousehold);
         setCalcDraft(mergedHousehold);
-        setItems(parsed.items);
-        showToast(`已成功匯入備份（共 ${parsed.items.length} 項物資）`);
+        setItems(mergedItems);
+        setSafetyChecks(
+          parsed.safetyChecks && typeof parsed.safetyChecks === 'object' ? parsed.safetyChecks : {}
+        );
+        showToast(`已成功匯入備份（共 ${mergedItems.length} 項物資）`);
       } catch {
         showToast('無法解析 JSON 檔案，請確認檔案未損毀');
       }
@@ -247,17 +295,21 @@ export default function App() {
 
   // Reset to default 2-adult + 1-2nd-grade-girl template
   const handleResetDefault = () => {
-    if (!window.confirm('確定要重設為預設的「2 大 1 小二女童」防災清單嗎？您目前的勾選與自訂項目將被清除。')) {
+    if (
+      !window.confirm(
+        '確定要重設為預設的「2 大 1 小二女童」防災清單與室內安全檢核嗎？您目前的勾選與自訂項目將被清除。'
+      )
+    ) {
       return;
     }
     const freshCatalog = createDefaultTaiwanCatalog();
     setHousehold(DEFAULT_HOUSEHOLD);
     setCalcDraft(DEFAULT_HOUSEHOLD);
     setItems(freshCatalog);
+    setSafetyChecks({});
     showToast('已重設為預設清單');
   };
 
-  // Active household for calculations (allows live preview in calculator tab)
   const activeProfile = activeTab === 'calculator' ? calcDraft : household;
 
   // Derived metrics
@@ -310,6 +362,9 @@ export default function App() {
       {} as Record<KitType, { total: number; done: number }>
     );
 
+    const safetyDone = HOME_SAFETY_CHECKLIST.filter((c) => safetyChecks[c.id]).length;
+    const safetyTotal = HOME_SAFETY_CHECKLIST.length;
+
     return {
       total,
       completed,
@@ -321,8 +376,10 @@ export default function App() {
       totalWaterTarget,
       totalWaterCurrent,
       perKit,
+      safetyDone,
+      safetyTotal,
     };
-  }, [relevantItems, activeProfile]);
+  }, [relevantItems, activeProfile, safetyChecks]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -532,11 +589,11 @@ export default function App() {
             </p>
           </div>
 
-          {/* Card 4: Drinking Water Target */}
+          {/* Card 4: Drinking Water & Indoor Safety */}
           <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-muted">
-                居家飲水目標（{activeProfile.prepDays}日）
+                居家飲水（{activeProfile.prepDays}日）＆ 室內安全
               </span>
               <Droplets className="h-4 w-4 text-sky-600" />
             </div>
@@ -549,7 +606,14 @@ export default function App() {
               </span>
             </div>
             <p className="mt-3 text-xs text-muted">
-              約需 {Math.ceil(stats.totalWaterTarget / 1.5)} 瓶 1500ml 瓶裝水（另含避難包隨身水）
+              居家防倒防火檢核：
+              <button
+                type="button"
+                onClick={() => setActiveTab('safety')}
+                className="ml-1 font-semibold tabular-nums text-sage-600 hover:underline"
+              >
+                {stats.safetyDone} / {stats.safetyTotal} 項
+              </button>
             </p>
           </div>
         </section>
@@ -561,8 +625,9 @@ export default function App() {
               [
                 { id: 'checklist', label: '物資盤點清單', icon: Backpack },
                 { id: 'expiry', label: '效期與滾動替換', icon: CalendarClock },
+                { id: 'safety', label: '室內防倒與防火', icon: Home },
                 { id: 'calculator', label: '成員配置與試算', icon: Users },
-                { id: 'card', label: '家庭防災聯絡卡', icon: ShieldCheck },
+                { id: 'card', label: '聯絡卡＆親子問答', icon: ShieldCheck },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -572,7 +637,7 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
                     active
                       ? 'bg-ink text-white shadow-sm'
                       : 'bg-white text-muted hover:bg-stone-100 hover:text-ink'
@@ -583,6 +648,15 @@ export default function App() {
                   {tab.id === 'expiry' && stats.expiredCount + stats.soonCount > 0 && (
                     <span className="ml-0.5 rounded-full bg-terra-500 px-1.5 py-0.5 text-[11px] leading-none text-white">
                       {stats.expiredCount + stats.soonCount}
+                    </span>
+                  )}
+                  {tab.id === 'safety' && (
+                    <span
+                      className={`ml-0.5 rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums ${
+                        active ? 'bg-white/20 text-white' : 'bg-stone-100 text-muted'
+                      }`}
+                    >
+                      {stats.safetyDone}/{stats.safetyTotal}
                     </span>
                   )}
                 </button>
@@ -608,8 +682,8 @@ export default function App() {
         {/* ==================== TAB 1: CHECKLIST ==================== */}
         {activeTab === 'checklist' && (
           <section className="space-y-4">
-            {/* Kit-tier Filter Cards */}
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            {/* Kit-tier Filter Cards (All + 5 Kit Tiers) */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               <button
                 type="button"
                 onClick={() => setKitFilter('all')}
@@ -772,6 +846,11 @@ export default function App() {
                               <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] text-muted">
                                 {CATEGORY_META[item.category].label}
                               </span>
+                              {item.stockMode === 'rolling' && (
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                                  日常滾動
+                                </span>
+                              )}
                               {item.kitType === 'child_gobag' && item.unitWeightKg > 0 && (
                                 <span className="text-[11px] tabular-nums text-rose-700">
                                   約 {(rec * item.unitWeightKg).toFixed(2)} kg
@@ -876,11 +955,28 @@ export default function App() {
         {/* ==================== TAB 2: EXPIRY & ROLLING STOCK ==================== */}
         {activeTab === 'expiry' && (
           <section className="space-y-6">
+            {/* Handbook 5 Storage Tips */}
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-              <h2 className="text-lg font-bold text-ink">滾動式儲備（Rolling Stock）效期雷達</h2>
+              <div className="flex items-center gap-2">
+                <Lightbulb className="h-5 w-5 text-amber-600" />
+                <h2 className="text-lg font-bold text-ink">
+                  日常儲備 5 要點與滾動替換雷達（手冊 P.085, P.093）
+                </h2>
+              </div>
               <p className="mt-1 text-sm text-muted">
-                防災糧食與飲水不必放到過期浪費！在到期前 30 天拿出來當作平常晚餐或點心吃掉，再補進新品並點選「換新」按鈕更新效期。
+                不需囤積平常不吃的乾糧——把家裡愛吃的食物多備一點、在到期前 30 天吃掉補新，並一併定期檢查電池、藥品、暖暖包與滅火器效期。
               </p>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                {STORAGE_FIVE_TIPS.map((tip) => (
+                  <div key={tip.num} className="rounded-xl border border-stone-100 bg-canvas p-3">
+                    <span className="text-[11px] font-bold tracking-wider text-terra-600">
+                      POINT {tip.num}
+                    </span>
+                    <p className="mt-0.5 text-xs font-bold text-ink">{tip.title}</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-muted">{tip.detail}</p>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {(
@@ -991,14 +1087,19 @@ export default function App() {
           </section>
         )}
 
-        {/* ==================== TAB 3: HOUSEHOLD CALCULATOR ==================== */}
+        {/* ==================== TAB 3: HOME SAFETY & FIRE PREVENTION ==================== */}
+        {activeTab === 'safety' && (
+          <HomeSafetyTab checkedMap={safetyChecks} onToggleCheck={handleToggleSafetyCheck} />
+        )}
+
+        {/* ==================== TAB 4: HOUSEHOLD CALCULATOR ==================== */}
         {activeTab === 'calculator' && (
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="space-y-5 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm lg:col-span-7">
               <div>
                 <h2 className="text-lg font-bold text-ink">家庭成員配置與備災天數</h2>
                 <p className="mt-1 text-sm text-muted">
-                  預設為「2 位大人＋1 位小二女童、3 日備災」，調整後右側與清單中的所有建議飲水量、餐食、防災馬桶與背包建議量都會自動換算。
+                  預設為「2 位大人＋1 位小二女童、3 日備災」（手冊建議若行有餘力可逐步提升至 7 日份），調整後所有建議飲水量、餐食、防災馬桶與背包建議量都會自動換算。
                 </p>
               </div>
 
@@ -1016,10 +1117,10 @@ export default function App() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {(
                   [
-                    { key: 'adults', label: '大人（13 歲以上）', desc: '分擔主要避難包重量' },
+                    { key: 'adults', label: '大人（13 歲以上）', desc: '分擔主避難包與職場留宿包' },
                     { key: 'elementaryKids', label: '國小學童（如小二女童）', desc: '獨立輕量專屬包與安撫物資' },
                     { key: 'toddlers', label: '嬰幼兒（0–5 歲）', desc: '自動計入尿布、奶類與副食品' },
-                    { key: 'elders', label: '高齡長輩', desc: '自動計入慢性病用藥與照護物資' },
+                    { key: 'elders', label: '高齡長輩', desc: '自動計入慢性病用藥、軟質食物與輔具' },
                     { key: 'pets', label: '毛小孩（貓狗）', desc: '自動計入寵物飲水、飼料與外出包' },
                   ] as const
                 ).map((m) => (
@@ -1118,7 +1219,7 @@ export default function App() {
               <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
                 <h3 className="text-base font-bold text-ink">即時需求量試算總覽</h3>
                 <p className="mt-1 text-xs text-muted">
-                  依據台灣消防署與日本防災標準，為您換算的居家＋避難包目標：
+                  依據台灣消防署與《防災手冊》標準，為您換算的居家＋避難包目標：
                 </p>
 
                 <dl className="mt-4 space-y-3 text-sm">
@@ -1164,17 +1265,17 @@ export default function App() {
               <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 text-xs leading-relaxed text-amber-950">
                 <p className="flex items-center gap-1.5 font-bold">
                   <AlertTriangle className="h-4 w-4 text-amber-700" />
-                  給 2 大 1 小二家庭的台灣防災小叮嚀
+                  家庭內避難 vs. 家庭外避難思維（手冊 P.092）
                 </p>
                 <ul className="mt-2 list-disc space-y-1.5 pl-4">
                   <li>
-                    <strong>分袋背負原則</strong>：大人兩個背包分攤水、急救箱與重物，小二女兒只背自己的輕量包（≤ 2 kg），確保逃生靈活度。
+                    <strong>家庭內避難（留在家中）</strong>：只要住宅結構安全，優先留在家裡靠「日常儲備」度過停水停電 3–7 天，生活品質遠優於收容所。
                   </li>
                   <li>
-                    <strong>每半年檢視一次</strong>：搭配開學日（2 月／9 月）檢查女童替換衣物、鞋子尺碼與糧食效期。
+                    <strong>家庭外避難（緊急撤離）</strong>：房屋受損或有火災危險時，保命第一！避難包只放步行到避難所的最低限度必需品，別背過重。
                   </li>
                   <li>
-                    <strong>床邊保命三件組</strong>：厚底止滑鞋、固定手電筒、哨子，比任何高價裝備都更關鍵。
+                    <strong>上班日情境</strong>：爸媽公司各備一組「職場步行回家包」，並與小二女兒約好學校接送與 1991 報平安方式。
                   </li>
                 </ul>
               </div>
@@ -1182,7 +1283,7 @@ export default function App() {
           </section>
         )}
 
-        {/* ==================== TAB 4: EMERGENCY CONTACT CARD ==================== */}
+        {/* ==================== TAB 5: EMERGENCY CONTACT CARD & FAMILY QUIZ ==================== */}
         {activeTab === 'card' && (
           <EmergencyCardTab
             card={household.emergencyCard}
