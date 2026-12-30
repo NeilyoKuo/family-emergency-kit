@@ -1,0 +1,1217 @@
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Backpack,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  Download,
+  Droplets,
+  Edit3,
+  HardDrive,
+  Minus,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Scale,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Upload,
+  Users,
+} from 'lucide-react';
+import { createDefaultTaiwanCatalog, DEFAULT_HOUSEHOLD } from './data/taiwanCatalog';
+import {
+  addMonthsFromToday,
+  calculateRecommendedQty,
+  CATEGORY_META,
+  EmergencyCard,
+  ExpiryStatus,
+  formatQty,
+  getExpiryInfo,
+  HouseholdProfile,
+  KIT_META,
+  KitType,
+  SupplyCategory,
+  SupplyItem,
+} from './types';
+import { ItemModal } from './components/ItemModal';
+import { EmergencyCardTab } from './components/EmergencyCardTab';
+
+type ActiveTab = 'checklist' | 'expiry' | 'calculator' | 'card';
+
+const STORAGE_KEY = 'family_emergency_kit_v1';
+
+interface StoredState {
+  version: number;
+  updatedAt: string;
+  household: HouseholdProfile;
+  items: SupplyItem[];
+}
+
+function loadInitialState(): { household: HouseholdProfile; items: SupplyItem[]; lastSaved: string | null } {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return {
+        household: DEFAULT_HOUSEHOLD,
+        items: createDefaultTaiwanCatalog(),
+        lastSaved: null,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredState>;
+    const household: HouseholdProfile = {
+      ...DEFAULT_HOUSEHOLD,
+      ...(parsed.household || {}),
+      emergencyCard: {
+        ...DEFAULT_HOUSEHOLD.emergencyCard,
+        ...(parsed.household?.emergencyCard || {}),
+      },
+    };
+    const items =
+      Array.isArray(parsed.items) && parsed.items.length > 0
+        ? parsed.items
+        : createDefaultTaiwanCatalog();
+    return {
+      household,
+      items,
+      lastSaved: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
+    };
+  } catch {
+    return {
+      household: DEFAULT_HOUSEHOLD,
+      items: createDefaultTaiwanCatalog(),
+      lastSaved: null,
+    };
+  }
+}
+
+export default function App() {
+  const initial = useMemo(() => loadInitialState(), []);
+
+  const [household, setHousehold] = useState<HouseholdProfile>(initial.household);
+  const [calcDraft, setCalcDraft] = useState<HouseholdProfile>(initial.household);
+  const [items, setItems] = useState<SupplyItem[]>(initial.items);
+  const [lastSaved, setLastSaved] = useState<string | null>(initial.lastSaved);
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('checklist');
+  const [kitFilter, setKitFilter] = useState<'all' | KitType>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | SupplyCategory>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'expiring'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<SupplyItem | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const toastTimerRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isFirstRenderRef = useRef(true);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  };
+
+  // Auto-save to browser localStorage on every change
+  useEffect(() => {
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return;
+    }
+    try {
+      const nowIso = new Date().toISOString();
+      const payload: StoredState = {
+        version: 1,
+        updatedAt: nowIso,
+        household,
+        items,
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      setLastSaved(nowIso);
+    } catch {
+      // Ignore storage quota errors gracefully
+    }
+  }, [household, items]);
+
+  // Actions
+  const handleToggleChecked = (item: SupplyItem) => {
+    const recommended = calculateRecommendedQty(item, household);
+    const nextChecked = !item.checked;
+    const nextQty =
+      nextChecked && item.currentQty === 0 && recommended > 0 ? recommended : item.currentQty;
+
+    setItems((prev) =>
+      prev.map((i) => (i.id === item.id ? { ...i, checked: nextChecked, currentQty: nextQty } : i))
+    );
+  };
+
+  const handleAdjustQty = (item: SupplyItem, delta: number) => {
+    const nextQty = Math.max(0, Math.min(10000, Math.round((item.currentQty + delta) * 10) / 10));
+    const recommended = calculateRecommendedQty(item, household);
+    const nextChecked = recommended > 0 ? nextQty >= recommended : nextQty > 0;
+
+    setItems((prev) =>
+      prev.map((i) => (i.id === item.id ? { ...i, currentQty: nextQty, checked: nextChecked } : i))
+    );
+  };
+
+  const handleRenewExpiry = (item: SupplyItem, months: number) => {
+    const newDate = addMonthsFromToday(months);
+    setItems((prev) =>
+      prev.map((i) => (i.id === item.id ? { ...i, hasExpiry: true, expiryDate: newDate } : i))
+    );
+    showToast(`已更新「${item.name}」效期至 ${newDate}`);
+  };
+
+  const handleSaveItem = async (item: SupplyItem, isNew: boolean) => {
+    setItems((prev) => {
+      if (isNew) {
+        return [item, ...prev];
+      }
+      return prev.map((i) => (i.id === item.id ? item : i));
+    });
+    showToast(isNew ? `已新增「${item.name}」` : `已更新「${item.name}」`);
+  };
+
+  const handleDeleteItem = async (itemId: string) => {
+    setItems((prev) => prev.filter((i) => i.id !== itemId));
+    showToast('已刪除該物資項目');
+  };
+
+  const handleSaveHousehold = (nextProfile: HouseholdProfile) => {
+    setHousehold(nextProfile);
+    setCalcDraft(nextProfile);
+    showToast('已儲存家庭成員配置並更新建議物資量');
+  };
+
+  const handleSaveEmergencyCard = async (nextCard: EmergencyCard) => {
+    const nextProfile: HouseholdProfile = { ...household, emergencyCard: nextCard };
+    setHousehold(nextProfile);
+    setCalcDraft(nextProfile);
+    showToast('已儲存家庭防災緊急聯絡卡');
+  };
+
+  // Export JSON backup
+  const handleExportJson = () => {
+    const payload: StoredState = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      household,
+      items,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dateStr = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `family-emergency-kit-${dateStr}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('已匯出 JSON 備份檔，可傳給家人匯入同步');
+  };
+
+  // Import JSON backup
+  const handleImportJson = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}')) as Partial<StoredState>;
+        if (!parsed.household || !Array.isArray(parsed.items)) {
+          showToast('檔案格式不符，請選擇由本系統匯出的 JSON 備份檔');
+          return;
+        }
+        const mergedHousehold: HouseholdProfile = {
+          ...DEFAULT_HOUSEHOLD,
+          ...parsed.household,
+          emergencyCard: {
+            ...DEFAULT_HOUSEHOLD.emergencyCard,
+            ...(parsed.household.emergencyCard || {}),
+          },
+        };
+        setHousehold(mergedHousehold);
+        setCalcDraft(mergedHousehold);
+        setItems(parsed.items);
+        showToast(`已成功匯入備份（共 ${parsed.items.length} 項物資）`);
+      } catch {
+        showToast('無法解析 JSON 檔案，請確認檔案未損毀');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  // Reset to default 2-adult + 1-2nd-grade-girl template
+  const handleResetDefault = () => {
+    if (!window.confirm('確定要重設為預設的「2 大 1 小二女童」防災清單嗎？您目前的勾選與自訂項目將被清除。')) {
+      return;
+    }
+    const freshCatalog = createDefaultTaiwanCatalog();
+    setHousehold(DEFAULT_HOUSEHOLD);
+    setCalcDraft(DEFAULT_HOUSEHOLD);
+    setItems(freshCatalog);
+    showToast('已重設為預設清單');
+  };
+
+  // Active household for calculations (allows live preview in calculator tab)
+  const activeProfile = activeTab === 'calculator' ? calcDraft : household;
+
+  // Derived metrics
+  const relevantItems = useMemo(() => {
+    return items.filter((item) => {
+      const rec = calculateRecommendedQty(item, activeProfile);
+      return item.isCustom || rec > 0 || item.currentQty > 0;
+    });
+  }, [items, activeProfile]);
+
+  const stats = useMemo(() => {
+    const total = relevantItems.length;
+    const completed = relevantItems.filter((i) => i.checked).length;
+    const readinessPct = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+    let expiredCount = 0;
+    let soonCount = 0;
+    let childCheckedWeight = 0;
+    let childRecommendedWeight = 0;
+    let totalWaterTarget = 0;
+    let totalWaterCurrent = 0;
+
+    for (const item of relevantItems) {
+      const exp = getExpiryInfo(item);
+      if (exp.status === 'expired') expiredCount += 1;
+      else if (exp.status === 'soon') soonCount += 1;
+
+      const rec = calculateRecommendedQty(item, activeProfile);
+      if (item.kitType === 'child_gobag') {
+        childRecommendedWeight += rec * item.unitWeightKg;
+        const effectiveQty = item.currentQty > 0 ? item.currentQty : item.checked ? rec : 0;
+        childCheckedWeight += effectiveQty * item.unitWeightKg;
+      }
+
+      if (item.id.endsWith('home-drinking-water')) {
+        totalWaterTarget += rec;
+        totalWaterCurrent += item.currentQty;
+      }
+    }
+
+    const perKit = (Object.keys(KIT_META) as KitType[]).reduce(
+      (acc, k) => {
+        const list = relevantItems.filter((i) => i.kitType === k);
+        acc[k] = {
+          total: list.length,
+          done: list.filter((i) => i.checked).length,
+        };
+        return acc;
+      },
+      {} as Record<KitType, { total: number; done: number }>
+    );
+
+    return {
+      total,
+      completed,
+      readinessPct,
+      expiredCount,
+      soonCount,
+      childCheckedWeight,
+      childRecommendedWeight,
+      totalWaterTarget,
+      totalWaterCurrent,
+      perKit,
+    };
+  }, [relevantItems, activeProfile]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return relevantItems.filter((item) => {
+      if (kitFilter !== 'all' && item.kitType !== kitFilter) return false;
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      if (statusFilter === 'pending' && item.checked) return false;
+      if (statusFilter === 'expiring') {
+        const exp = getExpiryInfo(item);
+        if (exp.status !== 'expired' && exp.status !== 'soon' && exp.status !== 'upcoming') {
+          return false;
+        }
+      }
+      if (q) {
+        const haystack = `${item.name} ${item.notes} ${item.location}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [relevantItems, kitFilter, categoryFilter, statusFilter, searchQuery]);
+
+  const expiryBuckets = useMemo(() => {
+    const buckets: Record<Exclude<ExpiryStatus, 'none'>, SupplyItem[]> = {
+      expired: [],
+      soon: [],
+      upcoming: [],
+      safe: [],
+      unset: [],
+    };
+    for (const item of relevantItems) {
+      if (!item.hasExpiry) continue;
+      const info = getExpiryInfo(item);
+      if (info.status !== 'none') {
+        buckets[info.status].push(item);
+      }
+    }
+    for (const key of Object.keys(buckets) as Array<keyof typeof buckets>) {
+      buckets[key].sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+    }
+    return buckets;
+  }, [relevantItems]);
+
+  const childWeightToDisplay =
+    stats.childCheckedWeight > 0 ? stats.childCheckedWeight : stats.childRecommendedWeight;
+  const childOverweight = childWeightToDisplay > activeProfile.childMaxWeightKg;
+  const childWeightPct = Math.min(
+    100,
+    Math.round((childWeightToDisplay / Math.max(0.5, activeProfile.childMaxWeightKg)) * 100)
+  );
+
+  const memberSummary = [
+    activeProfile.adults > 0 ? `${activeProfile.adults} 大` : null,
+    activeProfile.elementaryKids > 0 ? `${activeProfile.elementaryKids} 國小童` : null,
+    activeProfile.toddlers > 0 ? `${activeProfile.toddlers} 嬰幼兒` : null,
+    activeProfile.elders > 0 ? `${activeProfile.elders} 長輩` : null,
+    activeProfile.pets > 0 ? `${activeProfile.pets} 毛孩` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const savedTimeText = lastSaved
+    ? new Date(lastSaved).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })
+    : null;
+
+  return (
+    <div className="min-h-screen bg-canvas pb-16 text-ink">
+      {/* Top Header */}
+      <header className="no-print sticky top-0 z-30 border-b border-stone-200/80 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sage-600 text-white shadow-sm">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold leading-tight text-ink sm:text-lg">
+                家安防災｜家庭避難物資管家
+              </h1>
+              <p className="text-xs text-muted">
+                {memberSummary || '自訂家庭'} · {activeProfile.prepDays} 日備災模式
+                {savedTimeText && (
+                  <span className="ml-2 inline-flex items-center gap-1 text-sage-600">
+                    <HardDrive className="h-3 w-3" />
+                    已自動儲存 {savedTimeText}
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportJson}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-ink shadow-sm transition hover:bg-stone-50"
+              title="匯出 JSON 備份（可傳給家人同步）"
+            >
+              <Download className="h-3.5 w-3.5 text-sage-600" />
+              <span>匯出備份</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-ink shadow-sm transition hover:bg-stone-50"
+              title="從 JSON 備份還原"
+            >
+              <Upload className="h-3.5 w-3.5 text-terra-500" />
+              <span>匯入還原</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleResetDefault}
+              className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white p-2 text-muted shadow-sm transition hover:bg-stone-50 hover:text-ink"
+              title="重設為預設清單"
+              aria-label="重設為預設清單"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-6 px-4 pt-6 sm:px-6">
+        {/* Hero KPI Dashboard Strip */}
+        <section className="no-print grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Card 1: Overall Readiness */}
+          <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-muted">整體物資整備率</span>
+              <ClipboardCheck className="h-4 w-4 text-sage-600" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-3xl font-bold tabular-nums text-ink">{stats.readinessPct}%</span>
+              <span className="text-xs tabular-nums text-muted">
+                {stats.completed} / {stats.total} 項已備妥
+              </span>
+            </div>
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-stone-100">
+              <div
+                className="h-full rounded-full bg-sage-600 transition-all duration-300"
+                style={{ width: `${stats.readinessPct}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Card 2: Expiry Alert Radar */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('expiry')}
+            className="rounded-2xl border border-stone-200 bg-white p-5 text-left shadow-sm transition hover:border-terra-500/50"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-muted">效期警示雷達</span>
+              <CalendarClock className="h-4 w-4 text-terra-500" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-3">
+              <div>
+                <span className="text-3xl font-bold tabular-nums text-terra-600">
+                  {stats.expiredCount + stats.soonCount}
+                </span>
+                <span className="ml-1 text-xs text-muted">項需注意</span>
+              </div>
+            </div>
+            <p className="mt-2.5 text-xs text-muted">
+              {stats.expiredCount > 0 && (
+                <span className="mr-2 font-semibold text-red-600">已過期 {stats.expiredCount}</span>
+              )}
+              <span>30 天內到期 {stats.soonCount} 項 → 點此滾動替換</span>
+            </p>
+          </button>
+
+          {/* Card 3: 2nd-grade Girl Backpack Weight Monitor */}
+          <div className="rounded-2xl border border-rose-200/70 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-rose-700">小二女童避難包負重</span>
+              <Scale className="h-4 w-4 text-rose-500" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span
+                className={`text-3xl font-bold tabular-nums ${
+                  childOverweight ? 'text-red-600' : 'text-ink'
+                }`}
+              >
+                {childWeightToDisplay.toFixed(2)}
+              </span>
+              <span className="text-xs tabular-nums text-muted">
+                / {activeProfile.childMaxWeightKg.toFixed(1)} kg 安全上限
+              </span>
+            </div>
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-rose-100">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  childOverweight ? 'bg-red-500' : 'bg-rose-500'
+                }`}
+                style={{ width: `${childWeightPct}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] text-muted">
+              {stats.childCheckedWeight > 0 ? '依已放入數量試算' : '依目前建議清單試算'}
+              {childOverweight ? ' · 建議將重物移至大人包' : ' · 符合小二孩童安全背負範圍'}
+            </p>
+          </div>
+
+          {/* Card 4: Drinking Water Target */}
+          <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-muted">
+                居家飲水目標（{activeProfile.prepDays}日）
+              </span>
+              <Droplets className="h-4 w-4 text-sky-600" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="text-3xl font-bold tabular-nums text-ink">
+                {formatQty(stats.totalWaterCurrent)}
+              </span>
+              <span className="text-xs tabular-nums text-muted">
+                / {formatQty(stats.totalWaterTarget)} 公升
+              </span>
+            </div>
+            <p className="mt-3 text-xs text-muted">
+              約需 {Math.ceil(stats.totalWaterTarget / 1.5)} 瓶 1500ml 瓶裝水（另含避難包隨身水）
+            </p>
+          </div>
+        </section>
+
+        {/* Primary Navigation Tabs */}
+        <nav className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-3">
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { id: 'checklist', label: '物資盤點清單', icon: Backpack },
+                { id: 'expiry', label: '效期與滾動替換', icon: CalendarClock },
+                { id: 'calculator', label: '成員配置與試算', icon: Users },
+                { id: 'card', label: '家庭防災聯絡卡', icon: ShieldCheck },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+                    active
+                      ? 'bg-ink text-white shadow-sm'
+                      : 'bg-white text-muted hover:bg-stone-100 hover:text-ink'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {tab.label}
+                  {tab.id === 'expiry' && stats.expiredCount + stats.soonCount > 0 && (
+                    <span className="ml-0.5 rounded-full bg-terra-500 px-1.5 py-0.5 text-[11px] leading-none text-white">
+                      {stats.expiredCount + stats.soonCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab === 'checklist' && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingItem(null);
+                setModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sage-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sage-700"
+            >
+              <Plus className="h-4 w-4" />
+              新增自訂物資
+            </button>
+          )}
+        </nav>
+
+        {/* ==================== TAB 1: CHECKLIST ==================== */}
+        {activeTab === 'checklist' && (
+          <section className="space-y-4">
+            {/* Kit-tier Filter Cards */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+              <button
+                type="button"
+                onClick={() => setKitFilter('all')}
+                className={`rounded-2xl border p-3.5 text-left transition ${
+                  kitFilter === 'all'
+                    ? 'border-ink bg-ink text-white shadow-sm'
+                    : 'border-stone-200 bg-white hover:border-stone-300'
+                }`}
+              >
+                <p className="text-xs font-semibold opacity-80">全部物資</p>
+                <p className="mt-1 text-lg font-bold tabular-nums">
+                  {stats.completed} / {stats.total}
+                </p>
+              </button>
+
+              {(Object.keys(KIT_META) as KitType[]).map((k) => {
+                const meta = KIT_META[k];
+                const info = stats.perKit[k];
+                const selected = kitFilter === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setKitFilter(k)}
+                    className={`rounded-2xl border p-3.5 text-left transition ${
+                      selected
+                        ? 'border-sage-600 bg-sage-50 ring-1 ring-sage-600'
+                        : 'border-stone-200 bg-white hover:border-stone-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
+                      <p className="truncate text-xs font-bold text-ink">{meta.shortLabel}</p>
+                    </div>
+                    <p className="mt-1 text-lg font-bold tabular-nums text-ink">
+                      {info.done} <span className="text-xs font-normal text-muted">/ {info.total}</span>
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Search & Secondary Filters */}
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
+              <div className="relative min-w-[200px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="搜尋物資名稱、放置位置或備註..."
+                  className="w-full rounded-xl border border-stone-200 bg-canvas py-2 pl-9 pr-3 text-sm focus:border-sage-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-muted" />
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value as 'all' | SupplyCategory)}
+                  className="rounded-xl border border-stone-200 bg-canvas px-3 py-2 text-xs font-medium text-ink focus:border-sage-600 focus:outline-none"
+                >
+                  <option value="all">所有分類</option>
+                  {(Object.keys(CATEGORY_META) as SupplyCategory[]).map((c) => (
+                    <option key={c} value={c}>
+                      {CATEGORY_META[c].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex rounded-xl border border-stone-200 bg-canvas p-1 text-xs font-medium">
+                {(
+                  [
+                    { id: 'all', label: '全部' },
+                    { id: 'pending', label: '尚未備齊' },
+                    { id: 'expiring', label: '效期需注意' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setStatusFilter(opt.id)}
+                    className={`rounded-lg px-2.5 py-1 transition ${
+                      statusFilter === opt.id
+                        ? 'bg-white font-semibold text-ink shadow-sm'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Supply List */}
+            {filteredItems.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-12 text-center">
+                <p className="text-sm font-medium text-ink">目前篩選條件下沒有符合的物資項目</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKitFilter('all');
+                    setCategoryFilter('all');
+                    setStatusFilter('all');
+                    setSearchQuery('');
+                  }}
+                  className="mt-3 text-xs font-semibold text-sage-600 hover:underline"
+                >
+                  重設篩選條件
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredItems.map((item) => {
+                  const rec = calculateRecommendedQty(item, household);
+                  const exp = getExpiryInfo(item);
+                  const kit = KIT_META[item.kitType];
+                  const shortfall = Math.max(0, Math.round((rec - item.currentQty) * 10) / 10);
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`group rounded-2xl border bg-white p-4 transition ${
+                        item.checked
+                          ? 'border-sage-100 bg-sage-50/25'
+                          : 'border-stone-200 hover:border-stone-300'
+                      }`}
+                    >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        {/* Left: Checkbox + Name + Badges */}
+                        <div className="flex items-start gap-3.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleChecked(item)}
+                            aria-label={item.checked ? '取消已備妥' : '標記已備妥'}
+                            className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border-2 transition ${
+                              item.checked
+                                ? 'border-sage-600 bg-sage-600 text-white'
+                                : 'border-stone-300 bg-white hover:border-sage-600'
+                            }`}
+                          >
+                            {item.checked && <CheckCircle2 className="h-4 w-4" />}
+                          </button>
+
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3
+                                className={`text-sm font-bold sm:text-base ${
+                                  item.checked ? 'text-muted line-through' : 'text-ink'
+                                }`}
+                              >
+                                {item.name}
+                              </h3>
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${kit.badgeClass}`}
+                              >
+                                {kit.shortLabel}
+                              </span>
+                              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] text-muted">
+                                {CATEGORY_META[item.category].label}
+                              </span>
+                              {item.kitType === 'child_gobag' && item.unitWeightKg > 0 && (
+                                <span className="text-[11px] tabular-nums text-rose-700">
+                                  約 {(rec * item.unitWeightKg).toFixed(2)} kg
+                                </span>
+                              )}
+                            </div>
+
+                            {item.notes && (
+                              <p className="mt-1 text-xs leading-relaxed text-muted">{item.notes}</p>
+                            )}
+
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                              {item.location && (
+                                <span className="text-muted">📍 {item.location}</span>
+                              )}
+                              {item.hasExpiry && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingItem(item);
+                                    setModalOpen(true);
+                                  }}
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                    exp.status === 'expired'
+                                      ? 'bg-red-100 text-red-700'
+                                      : exp.status === 'soon'
+                                      ? 'bg-terra-100 text-terra-600'
+                                      : exp.status === 'upcoming'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-stone-100 text-muted'
+                                  }`}
+                                >
+                                  <CalendarClock className="h-3 w-3" />
+                                  {exp.label}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right: Quantity Stepper + Edit */}
+                        <div className="flex items-center justify-between gap-3 pl-9 sm:justify-end sm:pl-0">
+                          <div className="flex items-center gap-1.5 rounded-xl border border-stone-200 bg-canvas p-1">
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustQty(item, -1)}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-ink shadow-sm hover:bg-stone-100"
+                              aria-label="減少數量"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <div className="min-w-[78px] px-1.5 text-center">
+                              <span className="text-sm font-bold tabular-nums text-ink">
+                                {formatQty(item.currentQty)}
+                              </span>
+                              <span className="text-xs tabular-nums text-muted">
+                                {' '}
+                                / {formatQty(rec)} {item.unit}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleAdjustQty(item, 1)}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-ink shadow-sm hover:bg-stone-100"
+                              aria-label="增加數量"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {shortfall > 0 && !item.checked ? (
+                            <span className="hidden min-w-[60px] text-right text-xs font-semibold tabular-nums text-terra-600 md:inline">
+                              缺 {formatQty(shortfall)}
+                            </span>
+                          ) : (
+                            <span className="hidden min-w-[60px] text-right text-xs font-semibold text-sage-600 md:inline">
+                              已足夠
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingItem(item);
+                              setModalOpen(true);
+                            }}
+                            className="rounded-lg p-2 text-muted hover:bg-stone-100 hover:text-ink"
+                            title="編輯細項與效期"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ==================== TAB 2: EXPIRY & ROLLING STOCK ==================== */}
+        {activeTab === 'expiry' && (
+          <section className="space-y-6">
+            <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+              <h2 className="text-lg font-bold text-ink">滾動式儲備（Rolling Stock）效期雷達</h2>
+              <p className="mt-1 text-sm text-muted">
+                防災糧食與飲水不必放到過期浪費！在到期前 30 天拿出來當作平常晚餐或點心吃掉，再補進新品並點選「換新」按鈕更新效期。
+              </p>
+            </div>
+
+            {(
+              [
+                {
+                  key: 'expired',
+                  title: '已過期（請立即汰換）',
+                  badge: 'bg-red-100 text-red-700',
+                  border: 'border-red-200',
+                },
+                {
+                  key: 'soon',
+                  title: '30 天內即將到期（建議本週消耗補新）',
+                  badge: 'bg-terra-100 text-terra-600',
+                  border: 'border-terra-100',
+                },
+                {
+                  key: 'upcoming',
+                  title: '90 天內需留意',
+                  badge: 'bg-amber-100 text-amber-800',
+                  border: 'border-amber-200',
+                },
+                {
+                  key: 'safe',
+                  title: '效期安全（90 天以上）',
+                  badge: 'bg-sage-50 text-sage-700',
+                  border: 'border-stone-200',
+                },
+                {
+                  key: 'unset',
+                  title: '尚未設定有效期限',
+                  badge: 'bg-stone-100 text-muted',
+                  border: 'border-stone-200',
+                },
+              ] as const
+            ).map((group) => {
+              const list = expiryBuckets[group.key];
+              if (list.length === 0) return null;
+              return (
+                <div key={group.key} className="space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className={`rounded-full px-3 py-1 text-xs font-bold ${group.badge}`}>
+                      {group.title}（{list.length}）
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {list.map((item) => {
+                      const exp = getExpiryInfo(item);
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex flex-col justify-between gap-3 rounded-2xl border bg-white p-4 shadow-sm ${group.border}`}
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="text-sm font-bold text-ink">{item.name}</h3>
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${group.badge}`}
+                              >
+                                {exp.label}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs text-muted">
+                              {KIT_META[item.kitType].shortLabel} · 📍 {item.location || '未標註位置'}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3">
+                            <span className="text-xs tabular-nums text-muted">
+                              到期日：{item.expiryDate || '未設定'}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleRenewExpiry(item, 6)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-sage-50 px-2.5 py-1.5 text-xs font-semibold text-sage-700 hover:bg-sage-100"
+                              >
+                                <RefreshCw className="h-3 w-3" />
+                                換新 +6 個月
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRenewExpiry(item, 12)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-stone-200"
+                              >
+                                +1 年
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingItem(item);
+                                  setModalOpen(true);
+                                }}
+                                className="rounded-lg p-1.5 text-muted hover:bg-stone-100 hover:text-ink"
+                                title="自訂日期"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        )}
+
+        {/* ==================== TAB 3: HOUSEHOLD CALCULATOR ==================== */}
+        {activeTab === 'calculator' && (
+          <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="space-y-5 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm lg:col-span-7">
+              <div>
+                <h2 className="text-lg font-bold text-ink">家庭成員配置與備災天數</h2>
+                <p className="mt-1 text-sm text-muted">
+                  預設為「2 位大人＋1 位小二女童、3 日備災」，調整後右側與清單中的所有建議飲水量、餐食、防災馬桶與背包建議量都會自動換算。
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-muted">家庭計畫名稱</label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={calcDraft.familyName}
+                  onChange={(e) => setCalcDraft((p) => ({ ...p, familyName: e.target.value }))}
+                  className="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm focus:border-sage-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    { key: 'adults', label: '大人（13 歲以上）', desc: '分擔主要避難包重量' },
+                    { key: 'elementaryKids', label: '國小學童（如小二女童）', desc: '獨立輕量專屬包與安撫物資' },
+                    { key: 'toddlers', label: '嬰幼兒（0–5 歲）', desc: '自動計入尿布、奶類與副食品' },
+                    { key: 'elders', label: '高齡長輩', desc: '自動計入慢性病用藥與照護物資' },
+                    { key: 'pets', label: '毛小孩（貓狗）', desc: '自動計入寵物飲水、飼料與外出包' },
+                  ] as const
+                ).map((m) => (
+                  <div
+                    key={m.key}
+                    className="flex items-center justify-between rounded-xl border border-stone-200 bg-canvas p-3.5"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-ink">{m.label}</p>
+                      <p className="text-[11px] text-muted">{m.desc}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCalcDraft((p) => ({ ...p, [m.key]: Math.max(0, p[m.key] - 1) }))
+                        }
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white hover:bg-stone-100"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="w-6 text-center text-base font-bold tabular-nums">
+                        {calcDraft[m.key]}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCalcDraft((p) => ({ ...p, [m.key]: Math.min(20, p[m.key] + 1) }))
+                        }
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-white hover:bg-stone-100"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 rounded-xl border border-stone-200 bg-canvas p-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-ink">
+                    居家備災天數：{calcDraft.prepDays} 天
+                  </label>
+                  <div className="flex gap-2">
+                    {[3, 5, 7].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setCalcDraft((p) => ({ ...p, prepDays: d }))}
+                        className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
+                          calcDraft.prepDays === d
+                            ? 'bg-ink text-white'
+                            : 'border border-stone-300 bg-white text-ink hover:bg-stone-100'
+                        }`}
+                      >
+                        {d} 天份
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-ink">
+                    小二女童避難包上限（kg）
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.5"
+                    max="10"
+                    value={calcDraft.childMaxWeightKg}
+                    onChange={(e) =>
+                      setCalcDraft((p) => ({
+                        ...p,
+                        childMaxWeightKg: Math.max(0.5, Math.min(10, Number(e.target.value) || 2.0)),
+                      }))
+                    }
+                    className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm tabular-nums"
+                  />
+                  <p className="mt-1 text-[11px] text-muted">建議控制在孩童體重 10% 以內（小二約 1.5–2.2 kg）</p>
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleSaveHousehold(calcDraft)}
+                  className="rounded-xl bg-sage-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sage-700"
+                >
+                  儲存家庭配置並套用
+                </button>
+              </div>
+            </div>
+
+            {/* Live Calculation Summary */}
+            <div className="space-y-4 lg:col-span-5">
+              <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+                <h3 className="text-base font-bold text-ink">即時需求量試算總覽</h3>
+                <p className="mt-1 text-xs text-muted">
+                  依據台灣消防署與日本防災標準，為您換算的居家＋避難包目標：
+                </p>
+
+                <dl className="mt-4 space-y-3 text-sm">
+                  <div className="flex items-center justify-between rounded-xl bg-canvas px-4 py-3">
+                    <dt className="text-muted">居家飲用水總需求</dt>
+                    <dd className="font-bold tabular-nums text-ink">
+                      {formatQty(stats.totalWaterTarget)} 公升
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl bg-canvas px-4 py-3">
+                    <dt className="text-muted">常溫即食主食總餐數</dt>
+                    <dd className="font-bold tabular-nums text-ink">
+                      {Math.ceil(
+                        (calcDraft.adults * 3 +
+                          calcDraft.elementaryKids * 2.5 +
+                          calcDraft.toddlers * 2 +
+                          calcDraft.elders * 2.5) *
+                          calcDraft.prepDays
+                      )}{' '}
+                      餐份
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl bg-canvas px-4 py-3">
+                    <dt className="text-muted">簡易防災馬桶凝固劑</dt>
+                    <dd className="font-bold tabular-nums text-ink">
+                      {(calcDraft.adults * 5 +
+                        calcDraft.elementaryKids * 5 +
+                        calcDraft.toddlers * 3 +
+                        calcDraft.elders * 5) *
+                        calcDraft.prepDays}{' '}
+                      次份
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between rounded-xl bg-rose-50 px-4 py-3">
+                    <dt className="text-rose-800">女童包建議清單總重</dt>
+                    <dd className="font-bold tabular-nums text-rose-900">
+                      {stats.childRecommendedWeight.toFixed(2)} kg / {calcDraft.childMaxWeightKg.toFixed(1)} kg
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 text-xs leading-relaxed text-amber-950">
+                <p className="flex items-center gap-1.5 font-bold">
+                  <AlertTriangle className="h-4 w-4 text-amber-700" />
+                  給 2 大 1 小二家庭的台灣防災小叮嚀
+                </p>
+                <ul className="mt-2 list-disc space-y-1.5 pl-4">
+                  <li>
+                    <strong>分袋背負原則</strong>：大人兩個背包分攤水、急救箱與重物，小二女兒只背自己的輕量包（≤ 2 kg），確保逃生靈活度。
+                  </li>
+                  <li>
+                    <strong>每半年檢視一次</strong>：搭配開學日（2 月／9 月）檢查女童替換衣物、鞋子尺碼與糧食效期。
+                  </li>
+                  <li>
+                    <strong>床邊保命三件組</strong>：厚底止滑鞋、固定手電筒、哨子，比任何高價裝備都更關鍵。
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* ==================== TAB 4: EMERGENCY CONTACT CARD ==================== */}
+        {activeTab === 'card' && (
+          <EmergencyCardTab
+            card={household.emergencyCard}
+            familyName={household.familyName}
+            isSaving={false}
+            onSaveCard={handleSaveEmergencyCard}
+          />
+        )}
+      </main>
+
+      {/* Add/Edit Item Modal */}
+      <ItemModal
+        isOpen={modalOpen}
+        editingItem={editingItem}
+        defaultKitType={kitFilter === 'all' ? 'adult_gobag' : kitFilter}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingItem(null);
+        }}
+        onSave={handleSaveItem}
+        onDelete={handleDeleteItem}
+      />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="no-print fixed bottom-5 right-5 z-50 rounded-xl bg-ink px-4 py-3 text-sm font-medium text-white shadow-xl">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
