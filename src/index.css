@@ -8,16 +8,73 @@
   }
 }
 
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+.print-bags-only {
+  display: none;
+}
+
 @media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   body {
     background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
-  .no-print {
+
+  /* Mode 1: Emergency Contact Card print (default) */
+  body:not([data-print-mode='bags']) .no-print {
     display: none !important;
   }
+
+  body:not([data-print-mode='bags']) .print-bags-only {
+    display: none !important;
+  }
+
   .print-card {
     box-shadow: none !important;
     border: 2px solid #1C2621 !important;
     break-inside: avoid;
+  }
+
+  /* Mode 2: 3-Person A4 Backpack Checklist print */
+  body[data-print-mode='bags'] .app-shell {
+    display: none !important;
+  }
+
+  body[data-print-mode='bags'] .print-bags-only {
+    display: block !important;
+  }
+
+  .a4-sheet {
+    width: 100%;
+    background: #ffffff !important;
+    color: #111827 !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .a4-page-break {
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .a4-page-break:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .a4-row {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

@@ -14,6 +14,7 @@ import {
   Lightbulb,
   Minus,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Scale,
@@ -50,6 +51,7 @@ import {
 import { ItemModal } from './components/ItemModal';
 import { EmergencyCardTab } from './components/EmergencyCardTab';
 import { HomeSafetyTab } from './components/HomeSafetyTab';
+import { PrintBagsModal } from './components/PrintBagsModal';
 
 type ActiveTab = 'checklist' | 'expiry' | 'safety' | 'calculator' | 'card';
 
@@ -149,6 +151,7 @@ export default function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SupplyItem | null>(null);
   const [showPackingGuide, setShowPackingGuide] = useState(false);
+  const [printBagsOpen, setPrintBagsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -455,7 +458,7 @@ export default function App() {
     : null;
 
   return (
-    <div className="min-h-screen bg-canvas pb-16 text-ink">
+    <div className="app-shell min-h-screen bg-canvas pb-16 text-ink">
       {/* Top Header */}
       <header className="no-print sticky top-0 z-30 border-b border-stone-200/80 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -479,7 +482,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -487,6 +490,15 @@ export default function App() {
               onChange={handleImportJson}
               className="hidden"
             />
+            <button
+              type="button"
+              onClick={() => setPrintBagsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-ink/90"
+              title="預覽並列印爸媽與小二女童三人 A4 背包清單"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>列印三人清單 (A4)</span>
+            </button>
             <button
               type="button"
               onClick={handleExportJson}
@@ -676,6 +688,14 @@ export default function App() {
 
           {activeTab === 'checklist' && (
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPrintBagsOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-ink transition hover:bg-stone-50"
+              >
+                <Printer className="h-4 w-4 text-sage-600" />
+                列印三人背包 (A4)
+              </button>
               <button
                 type="button"
                 onClick={() => setShowPackingGuide((v) => !v)}
@@ -1458,6 +1478,14 @@ export default function App() {
         }}
         onSave={handleSaveItem}
         onDelete={handleDeleteItem}
+      />
+
+      {/* A4 3-Person Backpack Print Modal */}
+      <PrintBagsModal
+        isOpen={printBagsOpen}
+        household={household}
+        items={items}
+        onClose={() => setPrintBagsOpen(false)}
       />
 
       {/* Toast Notification */}
