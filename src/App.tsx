@@ -10,6 +10,7 @@ import {
   Edit3,
   HardDrive,
   Home,
+  Layers,
   Lightbulb,
   Minus,
   Plus,
@@ -23,7 +24,12 @@ import {
   Users,
 } from 'lucide-react';
 import { createDefaultTaiwanCatalog, DEFAULT_HOUSEHOLD } from './data/taiwanCatalog';
-import { HOME_SAFETY_CHECKLIST, STORAGE_FIVE_TIPS } from './data/handbookChecks';
+import {
+  HOME_SAFETY_CHECKLIST,
+  PACKING_ZONES,
+  STORAGE_FIVE_TIPS,
+  TW_STORAGE_PITFALLS,
+} from './data/handbookChecks';
 import {
   addMonthsFromToday,
   calculateRecommendedQty,
@@ -45,7 +51,7 @@ import { HomeSafetyTab } from './components/HomeSafetyTab';
 type ActiveTab = 'checklist' | 'expiry' | 'safety' | 'calculator' | 'card';
 
 const STORAGE_KEY = 'family_emergency_kit_v1';
-const CURRENT_DATA_VERSION = 2;
+const CURRENT_DATA_VERSION = 3;
 
 interface StoredState {
   version: number;
@@ -139,6 +145,7 @@ export default function App() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SupplyItem | null>(null);
+  const [showPackingGuide, setShowPackingGuide] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -665,23 +672,84 @@ export default function App() {
           </div>
 
           {activeTab === 'checklist' && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditingItem(null);
-                setModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sage-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sage-700"
-            >
-              <Plus className="h-4 w-4" />
-              新增自訂物資
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPackingGuide((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-sm font-semibold transition ${
+                  showPackingGuide
+                    ? 'border-terra-500 bg-terra-50 text-terra-600'
+                    : 'border-stone-200 bg-white text-ink hover:bg-stone-50'
+                }`}
+              >
+                <Layers className="h-4 w-4" />
+                打包分層與防潮避坑
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingItem(null);
+                  setModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sage-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sage-700"
+              >
+                <Plus className="h-4 w-4" />
+                新增自訂物資
+              </button>
+            </div>
           )}
         </nav>
 
         {/* ==================== TAB 1: CHECKLIST ==================== */}
         {activeTab === 'checklist' && (
           <section className="space-y-4">
+            {/* Collapsible Modular Packing & Taiwan Climate Pitfalls Guide */}
+            {showPackingGuide && (
+              <div className="space-y-4 rounded-2xl border border-terra-100 bg-white p-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-ink">
+                      「3 秒拿得到」背包四層模組化打包原則＆台灣實戰避坑
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted">
+                      所有零散小物皆以透明防水夾鏈袋分裝；成人負重控制在體重 10%–15%（5–8 kg），小二女童 ≤ 10%（2 kg 內）。
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPackingGuide(false)}
+                    className="rounded-lg px-2.5 py-1 text-xs font-semibold text-muted hover:bg-stone-100 hover:text-ink"
+                  >
+                    收合指南
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {PACKING_ZONES.map((z) => (
+                    <div key={z.zone} className="rounded-xl border border-stone-200 bg-canvas p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-ink">{z.zone}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${z.badgeClass}`}>
+                          {z.badge}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs font-medium leading-relaxed text-ink">{z.items}</p>
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-muted">{z.tip}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 border-t border-stone-100 pt-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {TW_STORAGE_PITFALLS.map((p) => (
+                    <div key={p.title} className="rounded-xl bg-amber-50/70 p-3 text-xs">
+                      <p className="font-bold text-amber-950">⚠️ {p.title}</p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-amber-900">{p.desc}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Kit-tier Filter Cards (All + 5 Kit Tiers) */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               <button
@@ -957,11 +1025,16 @@ export default function App() {
           <section className="space-y-6">
             {/* Handbook 5 Storage Tips */}
             <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center gap-2">
-                <Lightbulb className="h-5 w-5 text-amber-600" />
-                <h2 className="text-lg font-bold text-ink">
-                  日常儲備 5 要點與滾動替換雷達（手冊 P.085, P.093）
-                </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Lightbulb className="h-5 w-5 text-amber-600" />
+                  <h2 className="text-lg font-bold text-ink">
+                    日常儲備 5 要點與滾動替換雷達（手冊 P.085, P.093）
+                  </h2>
+                </div>
+                <span className="rounded-full bg-sage-50 px-3 py-1 text-xs font-semibold text-sage-700">
+                  建議每年 3 月春防 ＆ 9 月（921 防災日／開學）開包總檢
+                </span>
               </div>
               <p className="mt-1 text-sm text-muted">
                 不需囤積平常不吃的乾糧——把家裡愛吃的食物多備一點、在到期前 30 天吃掉補新，並一併定期檢查電池、藥品、暖暖包與滅火器效期。

@@ -200,6 +200,72 @@ export const HOME_SAFETY_CHECKLIST: SafetyCheckItem[] = [
     toolHint: '鄰里防災網絡',
     handbookRef: 'P.124–125',
   },
+  {
+    id: 'op-offline-map',
+    group: 'outdoor_plan',
+    title: '爸媽手機已預先下載「離線地圖」',
+    detail: '預載 Google 離線地圖、CoMaps 或綠野遊蹤住家周邊圖資，大地震基地台斷訊時僅靠 GPS 仍能導航避難。',
+    toolHint: '離線導航備援',
+    handbookRef: '台灣實戰建議',
+  },
+  {
+    id: 'op-battery-humidity',
+    group: 'outdoor_plan',
+    title: '避難包置於室內陰涼離地處，乾電池已拆下分裝防漏液',
+    detail: '避開潮濕貼地牆角發霉與夏天破 50°C 的車內／頂樓；固定於每年 3 月與 9 月（921 防災日／開學）開包檢查。',
+    toolHint: '台灣氣候防潮避坑',
+    handbookRef: '台灣實戰建議',
+  },
+];
+
+export const PACKING_ZONES = [
+  {
+    zone: '頂袋／外側／肩帶',
+    badge: '3 秒伸手可拿',
+    badgeClass: 'bg-terra-100 text-terra-600',
+    items: '高音哨（直接掛胸前肩帶）、頭燈／手電筒、耐磨防滑手套、外傷急救包與常備藥',
+    tip: '黑暗停電摸黑也能第一時間取出止血、照明與呼救。',
+  },
+  {
+    zone: '中層緊貼背部',
+    badge: '穩重心最省力',
+    badgeClass: 'bg-sky-100 text-sky-800',
+    items: '500ml 小瓶裝水×2–3（取代易滾動的 2000ml 大瓶）、行動濾水吸管、高熱量即食乾糧',
+    tip: '最重的物品貼近脊椎擺放，下樓梯與長途步行不拉垮重心。',
+  },
+  {
+    zone: '貼背內暗袋',
+    badge: '雙層防水防竊',
+    badgeClass: 'bg-amber-100 text-amber-800',
+    items: '身分證／健保卡影本、全家合照、百元鈔與十元硬幣、行動電源與充電線',
+    tip: '務必使用透明雙層防水夾鏈袋封裝，防止豪雨或水瓶滲漏泡湯。',
+  },
+  {
+    zone: '背包最底層',
+    badge: '輕量不急用',
+    badgeClass: 'bg-sage-100 text-sage-700',
+    items: '捲裝替換衣物、免水壓縮內褲與壓縮襪、太空保暖毯、兩截式雨衣',
+    tip: '衣物用捲的或壓縮款最省空間，全數分裝透明夾鏈袋防潮不散落。',
+  },
+];
+
+export const TW_STORAGE_PITFALLS = [
+  {
+    title: '絕不放蠟燭與需沸水泡麵',
+    desc: '震後恐有瓦斯外洩，點蠟燭極易起火；鐵罐頭與泡麵留給居家儲備，逃生包只放開袋即食乾糧。',
+  },
+  {
+    title: '電池務必拆下另裝夾鏈袋',
+    desc: '台灣濕熱，手電筒與收音機長期裝著乾電池極易漏液腐蝕報銷，拆裝分袋最保險。',
+  },
+  {
+    title: '遠離 50°C 車內與潮濕牆角',
+    desc: '高溫會讓食品變質、電池短命；貼地靠牆易發霉，應放玄關陰涼通風層架上離地收納。',
+  },
+  {
+    title: '3 月＆9 月固定開包輪替',
+    desc: '對齊 3 月春防與 9 月（921 防災日／國小開學）換水糧、幫行動電源補電、更新女童衣鞋尺碼。',
+  },
 ];
 
 export const ANTI_TIP_TOOLS = [
