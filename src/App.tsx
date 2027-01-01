@@ -1,4 +1,4 @@
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Backpack,
@@ -6,6 +6,8 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
+  Cloud,
+  CloudOff,
   Download,
   Droplets,
   Edit3,
@@ -56,6 +58,23 @@ import { EmergencyCardTab } from './components/EmergencyCardTab';
 import { HomeSafetyTab } from './components/HomeSafetyTab';
 import { FirstAidTab } from './components/FirstAidTab';
 import { PrintBagsModal, PrintLayoutMode } from './components/PrintBagsModal';
+import { CloudSyncModal } from './components/CloudSyncModal';
+import {
+  clearShareHashFromUrl,
+  clearSyncConfig,
+  createPrivateEmergencyGist,
+  fetchFromGist,
+  findExistingEmergencyGist,
+  loadSyncConfig,
+  parseFamilyShareHash,
+  pushToGist,
+  saveSyncConfig,
+  ShareInvitePayload,
+  SyncConfig,
+  SyncPayload,
+  SyncStatus,
+  verifyGitHubToken,
+} from './services/gistSync';
 
 type ActiveTab = 'checklist' | 'first_aid' | 'expiry' | 'safety' | 'calculator' | 'card';
 
@@ -221,20 +240,477 @@ export default function App() {
   const [printInitialMode, setPrintInitialMode] = useState<PrintLayoutMode>('per_person_a4');
   const [toast, setToast] = useState<string | null>(null);
 
+  // Cloud Sync (GitHub Private Gist) state
+  const [syncConfig, setSyncConfig] = useState<SyncConfig | null>(() => loadSyncConfig());
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => {
+    const cfg = loadSyncConfig();
+    if (!cfg) return 'unconfigured';
+    return typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle';
+  });
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [conflictRemoteTime, setConflictRemoteTime] = useState<string | null>(null);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [pendingInvite, setPendingInvite] = useState<ShareInvitePayload | null>(null);
+  const [acceptingInvite, setAcceptingInvite] = useState(false);
+
   const toastTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isFirstRenderRef = useRef(true);
+  const suppressNextAutoPushRef = useRef(false);
+  const isSyncingRef = useRef(false);
+  const pushDebounceRef = useRef<number | null>(null);
+  const lastBgSyncCheckRef = useRef<number>(0);
 
-  const showToast = (msg: string) => {
+  const latestDataRef = useRef({
+    household,
+    items,
+    safetyChecks,
+    firstAidItems,
+    lastSaved,
+  });
+  latestDataRef.current = {
+    household,
+    items,
+    safetyChecks,
+    firstAidItems,
+    lastSaved,
+  };
+
+  const syncConfigRef = useRef<SyncConfig | null>(syncConfig);
+  syncConfigRef.current = syncConfig;
+
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
-  };
+  }, []);
 
-  // Auto-save to browser localStorage on every change
+  const updateSyncConfig = useCallback((next: SyncConfig | null) => {
+    syncConfigRef.current = next;
+    setSyncConfig(next);
+    if (next) {
+      saveSyncConfig(next);
+    } else {
+      clearSyncConfig();
+    }
+  }, []);
+
+  const buildCurrentPayload = useCallback((overrideUpdatedAt?: string): SyncPayload => {
+    const cur = latestDataRef.current;
+    return {
+      version: CURRENT_DATA_VERSION,
+      updatedAt: overrideUpdatedAt || cur.lastSaved || new Date().toISOString(),
+      household: cur.household,
+      items: cur.items,
+      safetyChecks: cur.safetyChecks,
+      firstAidItems: cur.firstAidItems,
+    };
+  }, []);
+
+  const applyRemotePayload = useCallback((parsed: SyncPayload) => {
+    const mergedHousehold: HouseholdProfile = {
+      ...DEFAULT_HOUSEHOLD,
+      ...parsed.household,
+      emergencyCard: {
+        ...DEFAULT_HOUSEHOLD.emergencyCard,
+        ...(parsed.household.emergencyCard || {}),
+      },
+    };
+    const ver = typeof parsed.version === 'number' ? parsed.version : 1;
+    const mergedItems = mergeCatalogWithDefaults(parsed.items, ver);
+    const mergedSafety =
+      parsed.safetyChecks && typeof parsed.safetyChecks === 'object' ? parsed.safetyChecks : {};
+    const mergedFirstAid =
+      Array.isArray(parsed.firstAidItems) && parsed.firstAidItems.length > 0
+        ? mergeFirstAidWithDefaults(parsed.firstAidItems, ver)
+        : createDefaultFirstAidCatalog();
+    const remoteUpdatedAt = parsed.updatedAt || new Date().toISOString();
+
+    suppressNextAutoPushRef.current = true;
+    setHousehold(mergedHousehold);
+    setCalcDraft(mergedHousehold);
+    setItems(mergedItems);
+    setSafetyChecks(mergedSafety);
+    setFirstAidItems(mergedFirstAid);
+    setLastSaved(remoteUpdatedAt);
+
+    try {
+      const payloadToStore: StoredState = {
+        version: CURRENT_DATA_VERSION,
+        updatedAt: remoteUpdatedAt,
+        household: mergedHousehold,
+        items: mergedItems,
+        safetyChecks: mergedSafety,
+        firstAidItems: mergedFirstAid,
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payloadToStore));
+    } catch {
+      // Ignore storage quota errors gracefully
+    }
+  }, []);
+
+  const pushLocalToCloud = useCallback(
+    async (opts?: { force?: boolean; silent?: boolean }) => {
+      const cfg = syncConfigRef.current;
+      if (!cfg) return;
+      if (!navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+      if (isSyncingRef.current) return;
+
+      isSyncingRef.current = true;
+      setSyncStatus('syncing');
+      setSyncError(null);
+
+      try {
+        // 先檢查遠端是否有其他裝置更新過，避免不小心覆蓋家人修改
+        if (!opts?.force && cfg.lastSyncedRemoteUpdatedAt) {
+          const remote = await fetchFromGist(cfg.token, cfg.gistId);
+          const remoteVerTime = remote.payload.updatedAt || remote.gistUpdatedAt;
+          if (
+            remoteVerTime &&
+            remoteVerTime !== cfg.lastSyncedRemoteUpdatedAt &&
+            new Date(remoteVerTime).getTime() > new Date(cfg.lastSyncedRemoteUpdatedAt).getTime()
+          ) {
+            setConflictRemoteTime(remoteVerTime);
+            setSyncStatus('conflict');
+            showToast('偵測到另一台裝置也有更新，請點「雲端同步」選擇保留版本');
+            return;
+          }
+        }
+
+        const nowIso = latestDataRef.current.lastSaved || new Date().toISOString();
+        const payload = buildCurrentPayload(nowIso);
+        await pushToGist(cfg.token, cfg.gistId, payload);
+
+        const nextCfg: SyncConfig = {
+          ...cfg,
+          lastSyncedAt: new Date().toISOString(),
+          lastSyncedRemoteUpdatedAt: payload.updatedAt,
+        };
+        updateSyncConfig(nextCfg);
+        setConflictRemoteTime(null);
+        setSyncStatus('synced');
+        if (!opts?.silent) {
+          showToast('已將本機最新資料同步至雲端');
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '上傳雲端失敗';
+        setSyncError(msg);
+        setSyncStatus('error');
+        if (!opts?.silent) {
+          showToast(`雲端同步失敗：${msg}`);
+        }
+      } finally {
+        isSyncingRef.current = false;
+      }
+    },
+    [buildCurrentPayload, showToast, updateSyncConfig]
+  );
+
+  const runSmartSync = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const cfg = syncConfigRef.current;
+      if (!cfg) return;
+      if (!navigator.onLine) {
+        setSyncStatus('offline');
+        if (!opts?.silent) showToast('目前離線中，連網後將自動同步');
+        return;
+      }
+      if (isSyncingRef.current) return;
+
+      isSyncingRef.current = true;
+      setSyncStatus('syncing');
+      setSyncError(null);
+      lastBgSyncCheckRef.current = Date.now();
+
+      try {
+        const remote = await fetchFromGist(cfg.token, cfg.gistId);
+        const remoteUpdatedAt = remote.payload.updatedAt || remote.gistUpdatedAt;
+        const localUpdatedAt = latestDataRef.current.lastSaved;
+
+        const remoteMs = remoteUpdatedAt ? new Date(remoteUpdatedAt).getTime() : 0;
+        const localMs = localUpdatedAt ? new Date(localUpdatedAt).getTime() : 0;
+        const lastSyncedRemoteMs = cfg.lastSyncedRemoteUpdatedAt
+          ? new Date(cfg.lastSyncedRemoteUpdatedAt).getTime()
+          : 0;
+
+        if (remoteMs > localMs) {
+          // 雲端較新 → 套用雲端資料
+          applyRemotePayload(remote.payload);
+          const nextCfg: SyncConfig = {
+            ...cfg,
+            lastSyncedAt: new Date().toISOString(),
+            lastSyncedRemoteUpdatedAt: remoteUpdatedAt,
+          };
+          updateSyncConfig(nextCfg);
+          setConflictRemoteTime(null);
+          setSyncStatus('synced');
+          showToast('已從雲端同步家人最新更新');
+        } else if (localMs > remoteMs) {
+          // 本機較新，但若雲端在我們上次同步後也曾被別人改過 → 提示衝突
+          if (lastSyncedRemoteMs > 0 && remoteMs > lastSyncedRemoteMs) {
+            setConflictRemoteTime(remoteUpdatedAt);
+            setSyncStatus('conflict');
+            showToast('偵測到同步衝突，請點「雲端同步」選擇要保留的版本');
+          } else {
+            const payload = buildCurrentPayload(localUpdatedAt || new Date().toISOString());
+            await pushToGist(cfg.token, cfg.gistId, payload);
+            const nextCfg: SyncConfig = {
+              ...cfg,
+              lastSyncedAt: new Date().toISOString(),
+              lastSyncedRemoteUpdatedAt: payload.updatedAt,
+            };
+            updateSyncConfig(nextCfg);
+            setConflictRemoteTime(null);
+            setSyncStatus('synced');
+            if (!opts?.silent) {
+              showToast('已將本機更新同步至雲端');
+            }
+          }
+        } else {
+          // 兩邊一致
+          const nextCfg: SyncConfig = {
+            ...cfg,
+            lastSyncedAt: new Date().toISOString(),
+            lastSyncedRemoteUpdatedAt: remoteUpdatedAt || cfg.lastSyncedRemoteUpdatedAt,
+          };
+          updateSyncConfig(nextCfg);
+          setConflictRemoteTime(null);
+          setSyncStatus('synced');
+          if (!opts?.silent) {
+            showToast('雲端與本機資料已是最新狀態');
+          }
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '雲端同步失敗';
+        setSyncError(msg);
+        setSyncStatus('error');
+        if (!opts?.silent) {
+          showToast(`雲端同步失敗：${msg}`);
+        }
+      } finally {
+        isSyncingRef.current = false;
+      }
+    },
+    [applyRemotePayload, buildCurrentPayload, showToast, updateSyncConfig]
+  );
+
+  const handleForcePullFromCloud = useCallback(async () => {
+    const cfg = syncConfigRef.current;
+    if (!cfg) return;
+    if (!navigator.onLine) {
+      setSyncStatus('offline');
+      showToast('目前離線中，無法從雲端下載');
+      return;
+    }
+    if (isSyncingRef.current) return;
+
+    isSyncingRef.current = true;
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      const remote = await fetchFromGist(cfg.token, cfg.gistId);
+      const remoteUpdatedAt = remote.payload.updatedAt || remote.gistUpdatedAt;
+      applyRemotePayload(remote.payload);
+      const nextCfg: SyncConfig = {
+        ...cfg,
+        lastSyncedAt: new Date().toISOString(),
+        lastSyncedRemoteUpdatedAt: remoteUpdatedAt,
+      };
+      updateSyncConfig(nextCfg);
+      setConflictRemoteTime(null);
+      setSyncStatus('synced');
+      showToast('已從雲端還原最新版本');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '下載雲端資料失敗';
+      setSyncError(msg);
+      setSyncStatus('error');
+      showToast(msg);
+    } finally {
+      isSyncingRef.current = false;
+    }
+  }, [applyRemotePayload, showToast, updateSyncConfig]);
+
+  const handleConnectGist = useCallback(
+    async (token: string, manualGistId?: string) => {
+      const { login } = await verifyGitHubToken(token);
+      let targetGistId = manualGistId?.trim() || '';
+
+      if (!targetGistId) {
+        const existing = await findExistingEmergencyGist(token);
+        if (existing) {
+          targetGistId = existing.gistId;
+        }
+      }
+
+      if (targetGistId) {
+        // 連線現有私人 Gist：立即拉取或比對同步
+        const remote = await fetchFromGist(token, targetGistId);
+        const remoteUpdatedAt = remote.payload.updatedAt || remote.gistUpdatedAt;
+        const localUpdatedAt = latestDataRef.current.lastSaved;
+        const remoteMs = remoteUpdatedAt ? new Date(remoteUpdatedAt).getTime() : 0;
+        const localMs = localUpdatedAt ? new Date(localUpdatedAt).getTime() : 0;
+
+        let syncedRemoteStamp = remoteUpdatedAt;
+        if (remoteMs >= localMs || !localUpdatedAt) {
+          applyRemotePayload(remote.payload);
+        } else {
+          const payload = buildCurrentPayload(localUpdatedAt);
+          await pushToGist(token, targetGistId, payload);
+          syncedRemoteStamp = payload.updatedAt;
+        }
+
+        const nextCfg: SyncConfig = {
+          token,
+          gistId: targetGistId,
+          autoSync: true,
+          ownerLogin: login,
+          lastSyncedAt: new Date().toISOString(),
+          lastSyncedRemoteUpdatedAt: syncedRemoteStamp,
+        };
+        updateSyncConfig(nextCfg);
+        setSyncError(null);
+        setConflictRemoteTime(null);
+        setSyncStatus('synced');
+        showToast(`已連線既有雲端空間（${login}）並完成同步！`);
+      } else {
+        // 自動建立新的私人 Gist
+        const nowIso = latestDataRef.current.lastSaved || new Date().toISOString();
+        const payload = buildCurrentPayload(nowIso);
+        const created = await createPrivateEmergencyGist(token, payload);
+        const nextCfg: SyncConfig = {
+          token,
+          gistId: created.gistId,
+          autoSync: true,
+          ownerLogin: login,
+          lastSyncedAt: new Date().toISOString(),
+          lastSyncedRemoteUpdatedAt: payload.updatedAt,
+        };
+        updateSyncConfig(nextCfg);
+        setSyncError(null);
+        setConflictRemoteTime(null);
+        setSyncStatus('synced');
+        showToast(`已建立私人雲端同步空間（${login}），現在可複製連結給家人！`);
+      }
+    },
+    [applyRemotePayload, buildCurrentPayload, showToast, updateSyncConfig]
+  );
+
+  const handleDisconnectGist = useCallback(() => {
+    if (pushDebounceRef.current) {
+      window.clearTimeout(pushDebounceRef.current);
+      pushDebounceRef.current = null;
+    }
+    updateSyncConfig(null);
+    setSyncStatus('unconfigured');
+    setSyncError(null);
+    setConflictRemoteTime(null);
+    showToast('已解除此裝置的雲端同步（本機與雲端資料皆保留）');
+  }, [showToast, updateSyncConfig]);
+
+  const handleToggleAutoSync = useCallback(
+    (enabled: boolean) => {
+      const cfg = syncConfigRef.current;
+      if (!cfg) return;
+      updateSyncConfig({ ...cfg, autoSync: enabled });
+      showToast(enabled ? '已開啟自動雲端同步' : '已切換為手動同步模式');
+    },
+    [showToast, updateSyncConfig]
+  );
+
+  const handleAcceptInvite = useCallback(async () => {
+    if (!pendingInvite) return;
+    setAcceptingInvite(true);
+    try {
+      const remote = await fetchFromGist(pendingInvite.token, pendingInvite.gistId);
+      const remoteUpdatedAt = remote.payload.updatedAt || remote.gistUpdatedAt;
+      applyRemotePayload(remote.payload);
+      const nextCfg: SyncConfig = {
+        token: pendingInvite.token,
+        gistId: pendingInvite.gistId,
+        autoSync: true,
+        ownerLogin: pendingInvite.ownerLogin || '家人共享空間',
+        lastSyncedAt: new Date().toISOString(),
+        lastSyncedRemoteUpdatedAt: remoteUpdatedAt,
+      };
+      updateSyncConfig(nextCfg);
+      setSyncError(null);
+      setConflictRemoteTime(null);
+      setSyncStatus('synced');
+      setPendingInvite(null);
+      showToast('已成功綁定家人雲端同步，並載入最新防災資料！');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '無法連線至家人共享空間';
+      showToast(`綁定失敗：${msg}`);
+    } finally {
+      setAcceptingInvite(false);
+    }
+  }, [applyRemotePayload, pendingInvite, showToast, updateSyncConfig]);
+
+  // 檢查網址是否帶有家人一鍵綁定連結 (#sync=...)
+  useEffect(() => {
+    const invite = parseFamilyShareHash(window.location.hash);
+    if (invite) {
+      clearShareHashFromUrl();
+      setPendingInvite(invite);
+    }
+  }, []);
+
+  // 啟動時、切回分頁時、重新連網時自動智慧同步
+  useEffect(() => {
+    if (!syncConfig) return;
+
+    if (syncConfig.autoSync && navigator.onLine) {
+      void runSmartSync({ silent: true });
+    }
+
+    const handleVisibilityOrFocus = () => {
+      const cfg = syncConfigRef.current;
+      if (!cfg || !cfg.autoSync) return;
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastBgSyncCheckRef.current < 15000) return;
+      void runSmartSync({ silent: true });
+    };
+
+    const handleOnline = () => {
+      const cfg = syncConfigRef.current;
+      if (!cfg) return;
+      if (cfg.autoSync) {
+        void runSmartSync({ silent: true });
+      } else {
+        setSyncStatus('idle');
+      }
+    };
+
+    const handleOffline = () => {
+      if (syncConfigRef.current) {
+        setSyncStatus('offline');
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [syncConfig?.gistId, syncConfig?.autoSync, runSmartSync]);
+
+  // Auto-save to browser localStorage on every change + debounced auto-push to GitHub Gist
   useEffect(() => {
     if (isFirstRenderRef.current) {
       isFirstRenderRef.current = false;
+      return;
+    }
+    if (suppressNextAutoPushRef.current) {
+      suppressNextAutoPushRef.current = false;
       return;
     }
     try {
@@ -249,10 +725,23 @@ export default function App() {
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       setLastSaved(nowIso);
+      latestDataRef.current.lastSaved = nowIso;
+
+      const cfg = syncConfigRef.current;
+      if (cfg && cfg.autoSync) {
+        if (!navigator.onLine) {
+          setSyncStatus('offline');
+        } else {
+          if (pushDebounceRef.current) window.clearTimeout(pushDebounceRef.current);
+          pushDebounceRef.current = window.setTimeout(() => {
+            void pushLocalToCloud({ silent: true });
+          }, 1500);
+        }
+      }
     } catch {
       // Ignore storage quota errors gracefully
     }
-  }, [household, items, safetyChecks, firstAidItems]);
+  }, [household, items, safetyChecks, firstAidItems, pushLocalToCloud]);
 
   // Actions
   const handleToggleChecked = (item: SupplyItem) => {
@@ -591,6 +1080,48 @@ export default function App() {
               onChange={handleImportJson}
               className="hidden"
             />
+            <button
+              type="button"
+              onClick={() => setSyncModalOpen(true)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-sm transition ${
+                syncStatus === 'conflict'
+                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  : syncStatus === 'error'
+                    ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                    : syncConfig
+                      ? 'border-sage-200 bg-sage-50 text-sage-800 hover:bg-sage-100'
+                      : 'border-stone-200 bg-white text-ink hover:bg-stone-50'
+              }`}
+              title="跨手機、電腦與家人雲端同步設定（GitHub 私人 Gist）"
+            >
+              {syncStatus === 'syncing' ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-sage-600" />
+              ) : syncStatus === 'offline' ? (
+                <CloudOff className="h-3.5 w-3.5 text-stone-500" />
+              ) : syncStatus === 'conflict' ? (
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+              ) : (
+                <Cloud className={`h-3.5 w-3.5 ${syncConfig ? 'text-sage-600' : 'text-muted'}`} />
+              )}
+              <span>
+                {!syncConfig
+                  ? '雲端同步'
+                  : syncStatus === 'syncing'
+                    ? '同步中...'
+                    : syncStatus === 'offline'
+                      ? '離線待同步'
+                      : syncStatus === 'conflict'
+                        ? '同步衝突'
+                        : syncStatus === 'error'
+                          ? '同步失敗'
+                          : syncConfig.lastSyncedAt
+                            ? `已同步 ${new Date(syncConfig.lastSyncedAt).toLocaleTimeString('zh-TW', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}`
+                            : '雲端同步中'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => openPrintModal('per_person_a4')}
@@ -1603,6 +2134,75 @@ export default function App() {
         firstAidItems={firstAidItems}
         onClose={() => setPrintBagsOpen(false)}
       />
+
+      {/* GitHub Private Gist Cloud Sync Modal */}
+      <CloudSyncModal
+        isOpen={syncModalOpen}
+        config={syncConfig}
+        status={syncStatus}
+        errorMessage={syncError}
+        conflictRemoteTime={conflictRemoteTime}
+        localUpdatedAt={lastSaved}
+        onClose={() => setSyncModalOpen(false)}
+        onConnect={handleConnectGist}
+        onDisconnect={handleDisconnectGist}
+        onToggleAutoSync={handleToggleAutoSync}
+        onSmartSync={() => runSmartSync({ silent: false })}
+        onForcePull={handleForcePullFromCloud}
+        onForcePush={() => pushLocalToCloud({ force: true, silent: false })}
+      />
+
+      {/* Family One-Click Invite Modal (when opening #sync=... link) */}
+      {pendingInvite && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sage-600 text-white">
+                <Users className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-ink">收到家人雲端同步邀請</h2>
+                <p className="text-xs text-muted">
+                  來自：{pendingInvite.ownerLogin || '家安防災私人雲端空間'}
+                </p>
+              </div>
+            </div>
+            <p className="mt-4 text-sm leading-relaxed text-stone-700">
+              按下「立即綁定」後，這台手機／電腦將自動載入家人的最新防災物資清單、效期與聯絡卡，之後雙方的修改都會自動同步。
+            </p>
+            <p className="mt-2 rounded-lg bg-stone-50 px-3 py-2 text-xs text-muted">
+              安全提示：網址中的綁定資訊已自動清除，連線憑證僅安全儲存在本裝置瀏覽器內。
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={acceptingInvite}
+                onClick={() => setPendingInvite(null)}
+                className="rounded-xl border border-stone-200 bg-white px-4 py-2 text-xs font-semibold text-muted hover:bg-stone-50"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={acceptingInvite}
+                onClick={() => void handleAcceptInvite()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sage-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-sage-700 disabled:opacity-50"
+              >
+                {acceptingInvite ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5" />
+                )}
+                {acceptingInvite ? '綁定同步中...' : '立即綁定並載入資料'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast Notification */}
       {toast && (
