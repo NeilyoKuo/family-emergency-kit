@@ -60,15 +60,16 @@ import { PrintBagsModal, PrintLayoutMode } from './components/PrintBagsModal';
 type ActiveTab = 'checklist' | 'first_aid' | 'expiry' | 'safety' | 'calculator' | 'card';
 
 const STORAGE_KEY = 'family_emergency_kit_v1';
-const CURRENT_DATA_VERSION = 5;
+const CURRENT_DATA_VERSION = 6;
 
-const V5_REFRESH_IDS = new Set([
+const V6_REFRESH_IDS = new Set([
   'adult-cash-docs',
   'adult-first-aid',
   'adult-powerbank',
   'adult-gloves-tools',
   'adult-cord-notebook',
   'home-portable-stove',
+  'home-batteries',
 ]);
 
 interface StoredState {
@@ -85,12 +86,12 @@ function mergeCatalogWithDefaults(savedItems: SupplyItem[], savedVersion: number
   if (savedVersion >= CURRENT_DATA_VERSION) {
     return savedItems;
   }
-  // Preserve every user-edited/checked item, refresh v5 slim-down specs, and append newly introduced items
+  // Preserve every user-edited/checked item, refresh v6 slim-down specs, and append newly introduced items
   const existingIds = new Set(savedItems.map((i) => i.id));
   const defaultMap = new Map(defaults.map((i) => [i.id, i]));
   const enrichedExisting = savedItems.map((item) => {
     const def = defaultMap.get(item.id);
-    if (savedVersion < 5 && def && V5_REFRESH_IDS.has(item.id)) {
+    if (savedVersion < 6 && def && V6_REFRESH_IDS.has(item.id)) {
       return {
         ...item,
         name: def.name,
@@ -123,6 +124,16 @@ function mergeFirstAidWithDefaults(
   return savedItems.map((item) => {
     const def = defaultMap.get(item.id);
     if (!def) return item;
+    if (savedVersion < 6 && item.id === 'fa-scissors-14') {
+      return {
+        ...item,
+        name: def.name,
+        homeTarget: def.homeTarget,
+        carTarget: def.carTarget,
+        notes: def.notes,
+        tier: def.tier,
+      };
+    }
     return {
       ...item,
       tier: def.tier,

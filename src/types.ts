@@ -233,7 +233,7 @@ export function calculateRecommendedQty(
   const daysMultiplier = item.scaleByDays ? household.prepDays : 1;
   const raw = item.baseQty + memberQty * daysMultiplier;
   if (raw <= 0) return 0;
-  return Math.ceil(raw * 10) / 10;
+  return Math.ceil(raw);
 }
 
 export function formatQty(val: number): string {
