@@ -73,11 +73,13 @@ export interface SafetyCheckItem {
 }
 
 export type FirstAidCategory = 'trauma_ifak' | 'wound_care' | 'medications';
+export type FirstAidTier = 'core' | 'advanced';
 
 export interface FirstAidItem {
   id: string;
   name: string;
   category: FirstAidCategory;
+  tier?: FirstAidTier; // 'core' 基礎必備 | 'advanced' 進階（需訓練）
   unit: string;
   edcTarget: number;
   homeTarget: number;
@@ -91,13 +93,29 @@ export interface FirstAidItem {
   isCustom?: boolean;
 }
 
+export const FIRST_AID_TIER_META: Record<
+  FirstAidTier,
+  { label: string; shortLabel: string; badgeClass: string }
+> = {
+  core: {
+    label: '基礎必備',
+    shortLabel: '基礎',
+    badgeClass: 'bg-sage-50 text-sage-700 border-sage-100',
+  },
+  advanced: {
+    label: '進階（需訓練）',
+    shortLabel: '進階',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+};
+
 export const FIRST_AID_CATEGORY_META: Record<
   FirstAidCategory,
   { label: string; subtitle: string; badgeClass: string }
 > = {
   trauma_ifak: {
-    label: '創傷止血（IFAK 級）',
-    subtitle: '大出血控制、氣胸處置、剪衣開路與防失溫',
+    label: '創傷止血（含進階 IFAK）',
+    subtitle: '基礎防護與剪刀手套；進階止血帶與胸封建議受訓後再補',
     badgeClass: 'bg-red-50 text-red-700 border-red-200',
   },
   wound_care: {

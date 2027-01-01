@@ -15,8 +15,10 @@ import {
 } from 'lucide-react';
 import {
   FIRST_AID_CATEGORY_META,
+  FIRST_AID_TIER_META,
   FirstAidCategory,
   FirstAidItem,
+  FirstAidTier,
   getExpiryInfo,
 } from '../types';
 
@@ -30,6 +32,8 @@ interface FirstAidTabProps {
 }
 
 const CAT_ORDER: FirstAidCategory[] = ['trauma_ifak', 'wound_care', 'medications'];
+const getItemTier = (item: FirstAidItem): FirstAidTier =>
+  item.tier === 'advanced' ? 'advanced' : 'core';
 
 export const FirstAidTab: React.FC<FirstAidTabProps> = ({
   items,
@@ -40,6 +44,8 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
   onOpenPrintFirstAid,
 }) => {
   const [catFilter, setCatFilter] = useState<'all' | FirstAidCategory>('all');
+  const [tierFilter, setTierFilter] = useState<'all' | FirstAidTier>('all');
+  const [includeAdvancedInStats, setIncludeAdvancedInStats] = useState(false);
   const [locFilter, setLocFilter] = useState<'all' | 'edc' | 'home' | 'car'>('all');
   const [search, setSearch] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
@@ -47,6 +53,7 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
   // Add custom item draft
   const [newName, setNewName] = useState('');
   const [newCat, setNewCat] = useState<FirstAidCategory>('wound_care');
+  const [newTier, setNewTier] = useState<FirstAidTier>('core');
   const [newUnit, setNewUnit] = useState('個');
   const [newEdc, setNewEdc] = useState('1');
   const [newHome, setNewHome] = useState('1');
@@ -56,10 +63,13 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
   const [newNotes, setNewNotes] = useState('');
 
   const summary = useMemo(() => {
+    const statItems = includeAdvancedInStats
+      ? items
+      : items.filter((i) => getItemTier(i) === 'core');
     const calcLoc = (loc: 'edc' | 'home' | 'car') => {
       const targetKey = `${loc}Target` as const;
       const qtyKey = `${loc}Qty` as const;
-      const relevant = items.filter((i) => i[targetKey] > 0);
+      const relevant = statItems.filter((i) => i[targetKey] > 0);
       const done = relevant.filter((i) => i[qtyKey] >= i[targetKey]).length;
       const pct = relevant.length > 0 ? Math.round((done / relevant.length) * 100) : 0;
       return { done, total: relevant.length, pct };
@@ -71,20 +81,23 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
       const st = getExpiryInfo(i).status;
       return st === 'expired' || st === 'soon';
     }).length;
-    return { edc, home, car, expiring };
-  }, [items]);
+    const coreCount = items.filter((i) => getItemTier(i) === 'core').length;
+    const advancedCount = items.length - coreCount;
+    return { edc, home, car, expiring, coreCount, advancedCount };
+  }, [items, includeAdvancedInStats]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
       if (catFilter !== 'all' && item.category !== catFilter) return false;
+      if (tierFilter !== 'all' && getItemTier(item) !== tierFilter) return false;
       if (locFilter === 'edc' && item.edcTarget <= 0 && item.edcQty <= 0) return false;
       if (locFilter === 'home' && item.homeTarget <= 0 && item.homeQty <= 0) return false;
       if (locFilter === 'car' && item.carTarget <= 0 && item.carQty <= 0) return false;
       if (q && !`${item.name} ${item.notes}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [items, catFilter, locFilter, search]);
+  }, [items, catFilter, tierFilter, locFilter, search]);
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,6 +108,7 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
       id: `fa-custom-${Date.now()}`,
       name: trimmed.slice(0, 80),
       category: newCat,
+      tier: newTier,
       unit: newUnit.trim().slice(0, 12) || '個',
       edcTarget: parseIntSafe(newEdc),
       homeTarget: parseIntSafe(newHome),
@@ -170,18 +184,27 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
       <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-sage-50 px-2.5 py-0.5 text-xs font-semibold text-sage-700">
               <BriefcaseMedical className="h-3.5 w-3.5" />
-              IFAK 創傷止血＋居家外傷換藥＋兒童分齡常備藥
+              基礎必備 {summary.coreCount} 項 ＋ 進階 IFAK 選配 {summary.advancedCount} 項
             </div>
             <h2 className="mt-2 text-lg font-bold text-ink">
               急救包三地配置明細（EDC 隨身 ／ Home 居家 ／ Car 車用）
             </h2>
             <p className="mt-0.5 text-xs text-muted">
-              點擊各欄位的「現有/目標」數字即可一鍵標記備齊或歸零，並自動加總三處採購總計。
+              點擊各欄位的「現有/目標」即可一鍵標記備齊或歸零。預設完成度<strong>僅計算基礎必備項</strong>，進階創傷裝備（需訓練）可自由選配。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-stone-200 bg-canvas px-3 py-2 text-xs font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={includeAdvancedInStats}
+                onChange={(e) => setIncludeAdvancedInStats(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-stone-300 text-sage-600 focus:ring-sage-600"
+              />
+              完成度納入進階項
+            </label>
             <button
               type="button"
               onClick={onOpenPrintFirstAid}
@@ -293,7 +316,7 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
           className="space-y-3 rounded-2xl border border-sage-600/40 bg-white p-5 shadow-sm"
         >
           <h3 className="text-sm font-bold text-ink">新增自訂急救包品項</h3>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
             <input
               type="text"
               required
@@ -313,6 +336,14 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
                   {FIRST_AID_CATEGORY_META[c].label}
                 </option>
               ))}
+            </select>
+            <select
+              value={newTier}
+              onChange={(e) => setNewTier(e.target.value as FirstAidTier)}
+              className="rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="core">基礎必備</option>
+              <option value="advanced">進階（需訓練）</option>
             </select>
             <input
               type="text"
@@ -438,6 +469,28 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
             </button>
           ))}
         </div>
+        <div className="flex flex-wrap gap-1.5 border-t border-stone-100 pt-2.5 sm:border-l sm:border-t-0 sm:pl-2.5 sm:pt-0">
+          {(
+            [
+              { key: 'all', label: '全層級' },
+              { key: 'core', label: `基礎必備 (${summary.coreCount})` },
+              { key: 'advanced', label: `進階選配 (${summary.advancedCount})` },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTierFilter(t.key)}
+              className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
+                tierFilter === t.key
+                  ? 'bg-sage-600 text-white'
+                  : 'bg-canvas text-muted hover:text-ink'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Grouped Matrix Tables */}
@@ -492,8 +545,19 @@ export const FirstAidTab: React.FC<FirstAidTabProps> = ({
                                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-sage-600" />
                               )}
                               <div className="min-w-0">
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-sm font-bold text-ink">{item.name}</span>
+                                  {(() => {
+                                    const tier = getItemTier(item);
+                                    const tm = FIRST_AID_TIER_META[tier];
+                                    return (
+                                      <span
+                                        className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${tm.badgeClass}`}
+                                      >
+                                        {tm.label}
+                                      </span>
+                                    );
+                                  })()}
                                   {item.isCustom && (
                                     <button
                                       type="button"

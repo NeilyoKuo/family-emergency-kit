@@ -6,11 +6,12 @@ export function createDefaultFirstAidCatalog(): FirstAidItem[] {
   const in24Months = addMonthsFromToday(24);
 
   return [
-    // ==================== 1. 創傷止血（IFAK 級） ====================
+    // ==================== 1. 創傷止血（含進階 IFAK） ====================
     {
       id: 'fa-cat-tq',
       name: 'CAT 止血帶（第七代正品）',
       category: 'trauma_ifak',
+      tier: 'advanced',
       unit: '條',
       edcTarget: 1,
       homeTarget: 1,
@@ -20,12 +21,13 @@ export function createDefaultFirstAidCatalog(): FirstAidItem[] {
       carQty: 0,
       hasExpiry: false,
       expiryDate: '',
-      notes: '務必買正品（山寨絞棒易斷）；爸媽建議先練習單手操作，置於 3 秒可拿到的最外層。',
+      notes: '【進階・需訓練】務必買正品（山寨絞棒易斷）；爸媽建議先練習單手操作，初期可先以直接加壓止血為主。',
     },
     {
       id: 'fa-swat-t',
       name: 'SWAT-T 彈性止血帶（橘色）',
       category: 'trauma_ifak',
+      tier: 'advanced',
       unit: '條',
       edcTarget: 0,
       homeTarget: 1,
@@ -35,12 +37,13 @@ export function createDefaultFirstAidCatalog(): FirstAidItem[] {
       carQty: 0,
       hasExpiry: true,
       expiryDate: in24Months,
-      notes: '特別適合小二女童較細的四肢止血，也能當加壓彈繃；橡膠材質放車上請置於陰涼隔熱處防脆化。',
+      notes: '【進階・需訓練】特別適合小二女童較細的四肢止血，也能當加壓彈繃；橡膠材質放車上請置於陰涼隔熱處防脆化。',
     },
     {
       id: 'fa-israeli-6',
       name: '以色列加壓繃帶（6 吋）',
       category: 'trauma_ifak',
+      tier: 'advanced',
       unit: '捲',
       edcTarget: 0,
       homeTarget: 1,
@@ -50,12 +53,13 @@ export function createDefaultFirstAidCatalog(): FirstAidItem[] {
       carQty: 0,
       hasExpiry: true,
       expiryDate: in24Months,
-      notes: '真空無菌包裝，單手即可完成大面積創傷加壓止血包紮。',
+      notes: '【進階・需訓練】真空無菌包裝，單手即可完成大面積創傷加壓止血包紮；初期可用滅菌紗布＋彈性繃帶替代。',
     },
     {
       id: 'fa-battle-wrap',
       name: 'Battle Wrap 戰術自黏保鮮繃帶',
       category: 'trauma_ifak',
+      tier: 'advanced',
       unit: '捲',
       edcTarget: 0,
       homeTarget: 1,
@@ -65,12 +69,13 @@ export function createDefaultFirstAidCatalog(): FirstAidItem[] {
       carQty: 0,
       hasExpiry: false,
       expiryDate: '',
-      notes: '可快速固定敷料、夾板或大面積包紮，不怕沾血失效。',
+      notes: '【進階・需訓練】可快速固定敷料、夾板或大面積包紮，不怕沾血失效。',
     },
     {
       id: 'fa-chest-seal',
       name: '導氣版胸封貼片（2 片一組）',
       category: 'trauma_ifak',
+      tier: 'advanced',
       unit: '組',
       edcTarget: 1,
       homeTarget: 1,
@@ -80,7 +85,7 @@ export function createDefaultFirstAidCatalog(): FirstAidItem[] {
       carQty: 0,
       hasExpiry: true,
       expiryDate: in24Months,
-      notes: '用於開放性胸部穿刺傷口（防張力性氣胸），一組兩片應對出入口傷口。',
+      notes: '【進階・需訓練】用於開放性胸部穿刺傷口（防張力性氣胸），一組兩片應對出入口傷口。',
     },
     {
       id: 'fa-cpr-mask',
@@ -101,6 +106,7 @@ export function createDefaultFirstAidCatalog(): FirstAidItem[] {
       id: 'fa-xshear',
       name: 'XShear 重型創傷剪',
       category: 'trauma_ifak',
+      tier: 'advanced',
       unit: '支',
       edcTarget: 0,
       homeTarget: 1,
@@ -110,7 +116,7 @@ export function createDefaultFirstAidCatalog(): FirstAidItem[] {
       carQty: 0,
       hasExpiry: false,
       expiryDate: '',
-      notes: '鈍頭防刺傷設計，可快速剪開厚衣物、安全帶或牛仔褲檢查傷口。',
+      notes: '【進階・需訓練】鈍頭防刺傷設計，可快速剪開厚衣物、安全帶或牛仔褲檢查傷口。',
     },
     {
       id: 'fa-scissors-14',

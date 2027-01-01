@@ -60,7 +60,16 @@ import { PrintBagsModal, PrintLayoutMode } from './components/PrintBagsModal';
 type ActiveTab = 'checklist' | 'first_aid' | 'expiry' | 'safety' | 'calculator' | 'card';
 
 const STORAGE_KEY = 'family_emergency_kit_v1';
-const CURRENT_DATA_VERSION = 4;
+const CURRENT_DATA_VERSION = 5;
+
+const V5_REFRESH_IDS = new Set([
+  'adult-cash-docs',
+  'adult-first-aid',
+  'adult-powerbank',
+  'adult-gloves-tools',
+  'adult-cord-notebook',
+  'home-portable-stove',
+]);
 
 interface StoredState {
   version: number;
@@ -76,11 +85,23 @@ function mergeCatalogWithDefaults(savedItems: SupplyItem[], savedVersion: number
   if (savedVersion >= CURRENT_DATA_VERSION) {
     return savedItems;
   }
-  // Preserve every user-edited/checked item, and append newly introduced handbook items (v2)
+  // Preserve every user-edited/checked item, refresh v5 slim-down specs, and append newly introduced items
   const existingIds = new Set(savedItems.map((i) => i.id));
   const defaultMap = new Map(defaults.map((i) => [i.id, i]));
   const enrichedExisting = savedItems.map((item) => {
     const def = defaultMap.get(item.id);
+    if (savedVersion < 5 && def && V5_REFRESH_IDS.has(item.id)) {
+      return {
+        ...item,
+        name: def.name,
+        baseQty: def.baseQty,
+        perAdult: def.perAdult,
+        unitWeightKg: def.unitWeightKg,
+        location: def.location,
+        notes: def.notes,
+        stockMode: item.stockMode || def.stockMode || 'emergency',
+      };
+    }
     return {
       ...item,
       stockMode: item.stockMode || def?.stockMode || 'emergency',
@@ -88,6 +109,26 @@ function mergeCatalogWithDefaults(savedItems: SupplyItem[], savedVersion: number
   });
   const newHandbookItems = defaults.filter((d) => !existingIds.has(d.id));
   return [...enrichedExisting, ...newHandbookItems];
+}
+
+function mergeFirstAidWithDefaults(
+  savedItems: FirstAidItem[],
+  savedVersion: number
+): FirstAidItem[] {
+  const defaults = createDefaultFirstAidCatalog();
+  if (savedVersion >= CURRENT_DATA_VERSION) {
+    return savedItems;
+  }
+  const defaultMap = new Map(defaults.map((i) => [i.id, i]));
+  return savedItems.map((item) => {
+    const def = defaultMap.get(item.id);
+    if (!def) return item;
+    return {
+      ...item,
+      tier: def.tier,
+      notes: savedVersion < 5 ? def.notes : item.notes,
+    };
+  });
 }
 
 function loadInitialState(): {
@@ -126,7 +167,7 @@ function loadInitialState(): {
       parsed.safetyChecks && typeof parsed.safetyChecks === 'object' ? parsed.safetyChecks : {};
     const firstAidItems =
       Array.isArray(parsed.firstAidItems) && parsed.firstAidItems.length > 0
-        ? parsed.firstAidItems
+        ? mergeFirstAidWithDefaults(parsed.firstAidItems, savedVer)
         : createDefaultFirstAidCatalog();
     return {
       household,

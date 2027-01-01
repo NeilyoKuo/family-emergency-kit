@@ -49,7 +49,7 @@ interface PersonBagSheet {
 }
 
 // Determine which adult bag carries shared single-unit items so 爸爸 (30-35L) & 媽媽 (20-25L) balance weight naturally
-const MOM_SHARED_IDS = new Set(['adult-summer-kit']);
+const MOM_SHARED_IDS = new Set(['adult-summer-kit', 'adult-powerbank-mom']);
 
 function inferZoneHint(item: SupplyItem): string {
   const loc = item.location || '';
@@ -304,7 +304,14 @@ export const PrintBagsModal: React.FC<PrintBagsModalProps> = ({
                         };
                         return (
                           <tr key={item.id} className="a4-row">
-                            <td className="py-1 pl-1.5 pr-2 font-medium text-ink">{item.name}</td>
+                            <td className="py-1 pl-1.5 pr-2 font-medium text-ink">
+                              {item.name}
+                              {item.tier === 'advanced' && (
+                                <span className="ml-1.5 rounded border border-amber-300 bg-amber-50 px-1 py-0.5 text-[8.5px] font-bold text-amber-800">
+                                  進階
+                                </span>
+                              )}
+                            </td>
                             <td className="py-1 text-center tabular-nums">
                               {cellText(item.edcTarget, item.edcQty)}
                             </td>
@@ -332,7 +339,7 @@ export const PrintBagsModal: React.FC<PrintBagsModalProps> = ({
 
           <div className="mt-3 rounded-lg border border-dashed border-stone-400 bg-stone-50/50 px-3 py-2 text-[9.5px] text-muted">
             <strong className="text-ink">重要提醒：</strong>
-            ① CAT 止血帶請買正品並先練習單手操作；② 小二女童四肢較細優先配 SWAT-T 彈性止血帶；③ 兒童退燒藥標明體重劑量，藥品勿長期悶放高溫車內。
+            ① 標註「進階」之項目建議先熟悉操作或受訓後再補；② 一般家庭初期先備齊基礎必備（直接加壓紗布彈繃＋換藥＋分齡常備藥）；③ 藥品勿長期悶放高溫車內。
           </div>
         </div>
       );
